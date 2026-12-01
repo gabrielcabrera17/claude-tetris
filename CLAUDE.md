@@ -1,0 +1,32 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Vanilla JS Tetris on HTML5 Canvas. No dependencies, no package.json, no build step, no test suite, no linter. UI text and README are in Spanish; keep new user-facing strings in Spanish.
+
+## Running
+
+Open `index.html` directly (`start index.html` on Windows), or serve the folder statically:
+
+    python -m http.server 8000   # then http://localhost:8000
+
+Verification is manual: play in the browser.
+
+## Architecture
+
+All logic lives in `game.js` as top-level functions sharing module-level mutable state (`board`, `current`, `next`, `score`, `lines`, `level`, `paused`, `gameOver`, `dropAccum`, `dropInterval`, `animId`). `index.html` only supplies DOM elements that `game.js` grabs by id at load time (`board`, `next-canvas`, `score`, `lines`, `level`, `overlay`, `overlay-title`, `overlay-score`, `restart-btn`) — renaming an id breaks the script.
+
+- **Board model**: `ROWS × COLS` matrix; `0` = empty, `1–7` = piece type. The same index keys into both `PIECES` and `COLORS`, and piece shape matrices store their type index as the cell value, so `merge()` copies color directly.
+- **Rendering**: `draw()` repaints everything each frame (grid, locked cells, ghost at alpha 0.2, current piece). `drawNext()` is called only from `spawn()` and assumes a 4×4 grid at 30px (matches 120×120 `next-canvas`).
+- **Loop**: `requestAnimationFrame` accumulates `dt` into `dropAccum`; gravity steps when it exceeds `dropInterval`. Pause/game over stop the loop via `cancelAnimationFrame(animId)`; resume calls `loop()` again after resetting `lastTime`.
+- **Piece lifecycle**: `lockPiece()` → `merge()` → `clearLines()` (updates score/level/speed) → `spawn()` (game over if new piece collides immediately).
+- **Rotation**: `rotateCW` (transpose + reverse) with simple horizontal kicks `[0,-1,1,-2,2]` in `tryRotate`; not SRS.
+- **Scoring/speed**: `LINE_SCORES[cleared] * level`; soft drop +1/row, hard drop +2/row; level = `floor(lines/10)+1`; `dropInterval = max(100, 1000 - (level-1)*90)`.
+
+## Gotchas
+
+- Changing `COLS`, `ROWS`, or `BLOCK` requires updating `<canvas id="board" width height>` in `index.html` to `COLS*BLOCK × ROWS*BLOCK`.
+- `togglePause()` shows the overlay on pause but does not re-hide it on resume.
+- `KeyX` also rotates but is not listed in the HTML controls panel.
