@@ -1,7 +1,5 @@
 name: Claude Issue Triage
 
-name: Claude Issue Triage
-
 on:
   issues:
     types: [opened, edited]
