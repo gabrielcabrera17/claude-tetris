@@ -35,6 +35,7 @@ Es una versión jugable del Tetris clásico con todas las mecánicas que esperar
 
 - Tablero de **10 × 20** celdas.
 - Las **7 piezas estándar** (I, O, T, S, Z, J, L) con colores diferenciados, más la **tuerca**: una pieza de reto de 3×3 con un hueco vacío en el centro.
+- **Bomba**: cada 5 líneas limpiadas aparece una pieza especial (1×1, roja) que al caer destruye un área de 3×3 a su alrededor y suma puntos por bloque destruido.
 - **Rotación** con _wall kicks_ básicos (pequeños desplazamientos para que la pieza pueda rotar pegada a la pared).
 - **Soft drop** (bajada acelerada) y **hard drop** (caída instantánea).
 - **Pieza fantasma** (_ghost piece_): muestra dónde aterrizará la pieza actual.

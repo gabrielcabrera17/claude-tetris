@@ -18,7 +18,7 @@ Verification is manual: play in the browser.
 
 All logic lives in `game.js` as top-level functions sharing module-level mutable state (`board`, `current`, `next`, `score`, `lines`, `level`, `paused`, `gameOver`, `dropAccum`, `dropInterval`, `animId`). `index.html` only supplies DOM elements that `game.js` grabs by id at load time (`board`, `next-canvas`, `score`, `lines`, `level`, `overlay`, `overlay-title`, `overlay-score`, `restart-btn`) — renaming an id breaks the script.
 
-- **Board model**: `ROWS × COLS` matrix; `0` = empty, `1–8` = piece type. The same index keys into both `PIECES` and `COLORS`, and piece shape matrices store their type index as the cell value, so `merge()` copies color directly.
+- **Board model**: `ROWS × COLS` matrix; `0` = empty, `1–8` = piece type (`9` = bomb: never merged into the board, never in the random pool; spawned via `bombPending` every `BOMB_EVERY` lines, `explode()` clears 3×3 on lock). The same index keys into both `PIECES` and `COLORS`, and piece shape matrices store their type index as the cell value, so `merge()` copies color directly.
 - **Rendering**: `draw()` repaints everything each frame (grid, locked cells, ghost at alpha 0.2, current piece). `drawNext()` is called only from `spawn()` and assumes a 4×4 grid at 30px (matches 120×120 `next-canvas`).
 - **Loop**: `requestAnimationFrame` accumulates `dt` into `dropAccum`; gravity steps when it exceeds `dropInterval`. Pause/game over stop the loop via `cancelAnimationFrame(animId)`; resume calls `loop()` again after resetting `lastTime`.
 - **Piece lifecycle**: `lockPiece()` → `merge()` → `clearLines()` (updates score/level/speed) → `spawn()` (game over if new piece collides immediately).
