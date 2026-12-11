@@ -47,8 +47,8 @@ const ENERGY_PER_LINE = 12;
 const PEEK_COUNT = 5;      // piezas visibles con "Ver siguientes"
 const SLOW_MS = 10000;
 const SLOW_FACTOR = 2.5;   // la gravedad tarda x2.5 mientras dura
-const SKILL_NAMES = { peek: 'VER SIGUIENTES', swap: 'INTERCAMBIO', slow: 'TIEMPO LENTO', undo: 'DESHACER', hold: 'RESERVA' };
-const SKILL_KEYS = ['peek', 'swap', 'slow', 'undo', 'hold'];  // teclas 1-5
+const SKILL_NAMES = { peek: 'VER SIGUIENTES', swap: 'INTERCAMBIO', slow: 'TIEMPO LENTO', undo: 'DESHACER' };
+const SKILL_KEYS = ['peek', 'swap', 'slow', 'undo'];  // teclas 1-4
 
 const PIECES = [
   null,
@@ -122,7 +122,7 @@ const skillCancel = document.getElementById('skill-cancel');
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, specialPending, singlePending, freezeLeft;
 let combo, b2b, lastRotate, popups, flashRows, flashLeft, shakeLeft;
-let queue, peekLeft, holdType, energy, slowLeft, lastLock, choosing = false;
+let queue, peekLeft, holdType, holdUsed = false, energy, slowLeft, lastLock, choosing = false;
 let mode = 'classic', timeLeft = 0, garbageAccum = 0, reverseOn = false;
 let muted = false, audioCtx = null;
 
@@ -409,6 +409,8 @@ function lockPiece() {
   clearLines(tspin, isSpecial);
   lastRotate = false;
   checkGoals();
+  holdUsed = false;
+  drawHold();
   if (!gameOver) spawn();
 }
 
@@ -635,15 +637,17 @@ function drawHold() {
   const shape = PIECES[holdType];
   const offX = Math.floor((4 - shape[0].length) / 2);
   const offY = Math.floor((4 - shape.length) / 2);
+  holdCtx.globalAlpha = holdUsed ? 0.35 : 1;  // atenuado = bloqueado este turno
   for (let r = 0; r < shape.length; r++)
     for (let c = 0; c < shape[r].length; c++)
       drawBlock(holdCtx, offX + c, offY + r, shape[r][c], HB);
+  holdCtx.globalAlpha = 1;
 }
 
 // ---- Habilidades: cada una devuelve false si no se puede usar (no gasta energía) ----
 function saveUndo() {
   lastLock = {
-    board: board.map(row => row.slice()), type: current.type, queue: queue.slice(), peekLeft,
+    board: board.map(row => row.slice()), type: current.type, queue: queue.slice(), peekLeft, holdType,
     score, lines, level, combo, b2b, specialPending, singlePending, freezeLeft, dropInterval,
   };
 }
@@ -684,6 +688,9 @@ function skillUndo() {
   board = s.board;
   queue = s.queue;
   peekLeft = s.peekLeft;
+  holdType = s.holdType;
+  holdUsed = false;
+  drawHold();
   ({ score, lines, level, combo, b2b, specialPending, singlePending, freezeLeft, dropInterval } = s);
   current = makePiece(s.type);
   next = queue[0];
@@ -695,22 +702,25 @@ function skillUndo() {
   return true;
 }
 
-function skillHold() {
+// Reserva: una vez por pieza (holdUsed se libera en lockPiece)
+function holdPiece() {
+  if (holdUsed) return;
   if (!holdType) {
     holdType = current.type;
     spawn();
   } else {
     const p = makePiece(holdType);
-    if (collide(p.shape, p.x, p.y)) return false;
+    if (collide(p.shape, p.x, p.y)) return;
     holdType = current.type;
     current = p;
-    lastRotate = false;
   }
+  holdUsed = true;
+  lastRotate = false;
+  dropAccum = 0;
   drawHold();
-  return true;
 }
 
-const SKILL_FN = { peek: skillPeek, swap: skillSwap, slow: skillSlow, undo: skillUndo, hold: skillHold };
+const SKILL_FN = { peek: skillPeek, swap: skillSwap, slow: skillSlow, undo: skillUndo };
 
 function openSkillMenu() {
   if (energy < ENERGY_MAX || choosing || paused || gameOver) return;
@@ -901,6 +911,7 @@ function init(newMode) {
   queue = [];
   peekLeft = 0;
   holdType = 0;
+  holdUsed = false;
   energy = 0;
   slowLeft = 0;
   lastLock = null;
@@ -956,6 +967,11 @@ document.addEventListener('keydown', e => {
     case 'ArrowUp':
     case 'KeyX':
       tryRotate();
+      break;
+    case 'KeyC':
+    case 'ShiftLeft':
+    case 'ShiftRight':
+      holdPiece();
       break;
     case 'KeyE':
       openSkillMenu();
