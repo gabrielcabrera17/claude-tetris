@@ -15,10 +15,22 @@ const COLORS = [
   '#ffb74d', // L - orange
   '#b0bec5', // N - tuerca (gris acero)
   '#ff5252', // B - bomba
+  '#fff176', // R - rayo
+  '#f06292', // T - tinte
+  '#a1887f', // G - gravedad
+  '#80deea', // C - congelar
+  '#f5f5f5', // W - comodín (solo en el tablero)
 ];
 
 const BOMB = 9;        // índice de la bomba (no sale en el sorteo aleatorio)
-const BOMB_EVERY = 5;  // cada cuántas líneas aparece una bomba
+const RAYO = 10;
+const TINTE = 11;
+const GRAVEDAD = 12;
+const CONGELAR = 13;
+const WILD = 14;       // comodín: celda del tablero, nunca pieza
+const SPECIALS = [BOMB, RAYO, TINTE, GRAVEDAD, CONGELAR];
+const SPECIAL_EVERY = 5;   // cada cuántas líneas aparece una pieza especial
+const FREEZE_MS = 5000;
 
 const PIECES = [
   null,
@@ -31,6 +43,11 @@ const PIECES = [
   [[0,0,7],[7,7,7],[0,0,0]],                  // L
   [[8,8,8],[8,0,8],[8,8,8]],                  // N - tuerca (hueco central)
   [[9]],                                       // B - bomba (1×1)
+  [[10]],                                      // R - rayo (1×1)
+  [[11]],                                      // T - tinte (1×1)
+  [[12]],                                      // G - gravedad (1×1)
+  [[13]],                                      // C - congelar (1×1)
+  null,                                        // W - comodín (solo tablero)
 ];
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
@@ -47,14 +64,15 @@ const overlayTitle = document.getElementById('overlay-title');
 const overlayScore = document.getElementById('overlay-score');
 const restartBtn = document.getElementById('restart-btn');
 
-let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, bombPending;
+let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, specialPending, freezeLeft;
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
 }
 
-function makeBomb() {
-  return { type: BOMB, shape: [[BOMB]], x: Math.floor(COLS / 2), y: 0 };
+function makeSpecial() {
+  const type = SPECIALS[Math.floor(Math.random() * SPECIALS.length)];
+  return { type, shape: [[type]], x: Math.floor(COLS / 2), y: 0 };
 }
 
 function randomPiece() {
@@ -115,7 +133,13 @@ function clearLines() {
     }
   }
   if (cleared) {
-    if (Math.floor((lines + cleared) / BOMB_EVERY) > Math.floor(lines / BOMB_EVERY)) bombPending = true;
+    if (Math.floor((lines + cleared) / SPECIAL_EVERY) > Math.floor(lines / SPECIAL_EVERY)) specialPending = true;
+    // los comodines desaparecen con cualquier línea
+    let wilds = 0;
+    for (let r = 0; r < ROWS; r++)
+      for (let c = 0; c < COLS; c++)
+        if (board[r][c] === WILD) { board[r][c] = 0; wilds++; }
+    score += wilds * 10 * level;
     lines += cleared;
     score += (LINE_SCORES[cleared] || 0) * level;
     level = Math.floor(lines / 10) + 1;
@@ -147,32 +171,65 @@ function softDrop() {
   }
 }
 
+function clearCell(r, c) {
+  if (r < 0 || r >= ROWS || c < 0 || c >= COLS || !board[r][c]) return 0;
+  board[r][c] = 0;
+  return 1;
+}
+
 function explode(cx, cy) {
   let destroyed = 0;
-  for (let r = cy - 1; r <= cy + 1; r++) {
-    for (let c = cx - 1; c <= cx + 1; c++) {
-      if (r < 0 || r >= ROWS || c < 0 || c >= COLS) continue;
-      if (board[r][c]) {
-        board[r][c] = 0;
-        destroyed++;
-      }
-    }
-  }
+  for (let r = cy - 1; r <= cy + 1; r++)
+    for (let c = cx - 1; c <= cx + 1; c++)
+      destroyed += clearCell(r, c);
   score += destroyed * 10 * level;
   updateHUD();
 }
 
+// Rayo: limpia la fila y la columna donde aterriza
+function lightning(cx, cy) {
+  let destroyed = 0;
+  for (let c = 0; c < COLS; c++) destroyed += clearCell(cy, c);
+  for (let r = 0; r < ROWS; r++) destroyed += clearCell(r, cx);
+  score += destroyed * 10 * level;
+  updateHUD();
+}
+
+// Tinte: el color del bloque bajo la pieza pasa a comodín
+function tint(cx, cy) {
+  const target = cy + 1 < ROWS ? board[cy + 1][cx] : 0;
+  if (!target || target === WILD) return;
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++)
+      if (board[r][c] === target) board[r][c] = WILD;
+}
+
+// Gravedad: cada columna cae al fondo sin huecos
+function compact() {
+  for (let c = 0; c < COLS; c++) {
+    const col = [];
+    for (let r = ROWS - 1; r >= 0; r--) if (board[r][c]) col.push(board[r][c]);
+    for (let r = ROWS - 1, i = 0; r >= 0; r--, i++) board[r][c] = i < col.length ? col[i] : 0;
+  }
+}
+
 function lockPiece() {
-  if (current.type === BOMB) explode(current.x, current.y);
-  else merge();
+  switch (current.type) {
+    case BOMB:     explode(current.x, current.y); break;
+    case RAYO:     lightning(current.x, current.y); break;
+    case TINTE:    tint(current.x, current.y); break;
+    case GRAVEDAD: compact(); break;
+    case CONGELAR: freezeLeft = FREEZE_MS; break;
+    default:       merge();
+  }
   clearLines();
   spawn();
 }
 
 function spawn() {
   current = next;
-  next = bombPending ? makeBomb() : randomPiece();
-  bombPending = false;
+  next = specialPending ? makeSpecial() : randomPiece();
+  specialPending = false;
   if (collide(current.shape, current.x, current.y)) {
     endGame();
   }
@@ -194,14 +251,66 @@ function drawBlock(context, x, y, colorIndex, size, alpha) {
   // highlight
   context.fillStyle = 'rgba(255,255,255,0.12)';
   context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
-  if (colorIndex === BOMB) {
-    const cx = x * size + size / 2, cy = y * size + size / 2;
-    context.fillStyle = '#222';
-    context.beginPath();
-    context.arc(cx, cy + 1, size * 0.3, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = '#ffd54f';
-    context.fillRect(cx - 1, cy - size * 0.38, 3, size * 0.14);
+  const cx = x * size + size / 2, cy = y * size + size / 2, u = size / 30;
+  context.fillStyle = context.strokeStyle = '#222';
+  context.lineWidth = 2 * u;
+  context.lineCap = context.lineJoin = 'round';
+  switch (colorIndex) {
+    case BOMB:
+      context.beginPath();
+      context.arc(cx, cy + 1, size * 0.3, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = '#ffd54f';
+      context.fillRect(cx - 1, cy - size * 0.38, 3, size * 0.14);
+      break;
+    case RAYO:
+      context.beginPath();
+      context.moveTo(cx + 3 * u, cy - 11 * u);
+      context.lineTo(cx - 5 * u, cy + 2 * u);
+      context.lineTo(cx + 1 * u, cy + 2 * u);
+      context.lineTo(cx - 3 * u, cy + 11 * u);
+      context.lineTo(cx + 6 * u, cy - 3 * u);
+      context.lineTo(cx, cy - 3 * u);
+      context.closePath();
+      context.fill();
+      break;
+    case TINTE:
+      context.beginPath();
+      context.moveTo(cx, cy - 10 * u);
+      context.quadraticCurveTo(cx + 10 * u, cy + 2 * u, cx, cy + 10 * u);
+      context.quadraticCurveTo(cx - 10 * u, cy + 2 * u, cx, cy - 10 * u);
+      context.fill();
+      break;
+    case GRAVEDAD:
+      context.beginPath();
+      context.moveTo(cx, cy - 9 * u);
+      context.lineTo(cx, cy + 8 * u);
+      context.moveTo(cx - 7 * u, cy + 1 * u);
+      context.lineTo(cx, cy + 9 * u);
+      context.lineTo(cx + 7 * u, cy + 1 * u);
+      context.stroke();
+      break;
+    case CONGELAR:
+      context.beginPath();
+      for (let a = 0; a < 3; a++) {
+        const ang = a * Math.PI / 3;
+        context.moveTo(cx - Math.cos(ang) * 10 * u, cy - Math.sin(ang) * 10 * u);
+        context.lineTo(cx + Math.cos(ang) * 10 * u, cy + Math.sin(ang) * 10 * u);
+      }
+      context.stroke();
+      break;
+    case WILD: {
+      const g = context.createLinearGradient(x * size, y * size, (x + 1) * size, (y + 1) * size);
+      ['#ff5252', '#ffd54f', '#81c784', '#64b5f6', '#ba68c8'].forEach((col, i) => g.addColorStop(i / 4, col));
+      context.fillStyle = g;
+      context.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
+      context.fillStyle = '#222';
+      context.font = `bold ${Math.round(18 * u)}px sans-serif`;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText('★', cx, cy + 1);
+      break;
+    }
   }
   context.globalAlpha = 1;
 }
@@ -243,6 +352,16 @@ function draw() {
   for (let r = 0; r < current.shape.length; r++)
     for (let c = 0; c < current.shape[r].length; c++)
       drawBlock(ctx, current.x + c, current.y + r, current.shape[r][c], BLOCK);
+
+  if (freezeLeft > 0) {
+    ctx.fillStyle = 'rgba(128,222,234,0.18)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#80deea';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`CONGELADO ${Math.ceil(freezeLeft / 1000)}s`, canvas.width / 2, 6);
+  }
 }
 
 function drawNext() {
@@ -281,7 +400,8 @@ function togglePause() {
 function loop(ts) {
   const dt = ts - lastTime;
   lastTime = ts;
-  dropAccum += dt;
+  if (freezeLeft > 0) freezeLeft = Math.max(0, freezeLeft - dt);
+  else dropAccum += dt;
   if (dropAccum >= dropInterval) {
     dropAccum = 0;
     if (!collide(current.shape, current.x, current.y + 1)) {
@@ -301,7 +421,8 @@ function init() {
   level = 1;
   paused = false;
   gameOver = false;
-  bombPending = false;
+  specialPending = false;
+  freezeLeft = 0;
   dropInterval = 1000;
   dropAccum = 0;
   lastTime = performance.now();
