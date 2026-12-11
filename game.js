@@ -41,6 +41,15 @@ const SPECIALS = [BOMB, RAYO, TINTE, GRAVEDAD, CONGELAR];
 const SPECIAL_EVERY = 3;   // cada cuántas líneas aparece una pieza especial
 const FREEZE_MS = 5000;
 
+// Habilidades cargables: la barra se llena al limpiar líneas; con E se elige una
+const ENERGY_MAX = 100;
+const ENERGY_PER_LINE = 12;
+const PEEK_COUNT = 5;      // piezas visibles con "Ver siguientes"
+const SLOW_MS = 10000;
+const SLOW_FACTOR = 2.5;   // la gravedad tarda x2.5 mientras dura
+const SKILL_NAMES = { peek: 'VER SIGUIENTES', swap: 'INTERCAMBIO', slow: 'TIEMPO LENTO', undo: 'DESHACER', hold: 'RESERVA' };
+const SKILL_KEYS = ['peek', 'swap', 'slow', 'undo', 'hold'];  // teclas 1-5
+
 const PIECES = [
   null,
   [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]], // I
@@ -100,9 +109,20 @@ const modeNameEl = document.getElementById('mode-name');
 const goalEl = document.getElementById('goal');
 const modeMenu = document.getElementById('mode-menu');
 const menuBtn = document.getElementById('menu-btn');
+const peekCanvas = document.getElementById('peek-canvas');
+const peekCtx = peekCanvas.getContext('2d');
+const holdCanvas = document.getElementById('hold-canvas');
+const holdCtx = holdCanvas.getContext('2d');
+const energyBar = document.getElementById('energy-bar');
+const energyFill = document.getElementById('energy-fill');
+const energyLabel = document.getElementById('energy-label');
+const skillOverlay = document.getElementById('skill-overlay');
+const skillMenu = document.getElementById('skill-menu');
+const skillCancel = document.getElementById('skill-cancel');
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, specialPending, singlePending, freezeLeft;
 let combo, b2b, lastRotate, popups, flashRows, flashLeft, shakeLeft;
+let queue, peekLeft, holdType, energy, slowLeft, lastLock, choosing = false;
 let mode = 'classic', timeLeft = 0, garbageAccum = 0, reverseOn = false;
 let muted = false, audioCtx = null;
 
@@ -161,6 +181,18 @@ function randomPiece() {
     ? PENTOMINOES[Math.floor(Math.random() * PENTOMINOES.length)]
     : Math.floor(Math.random() * (BOMB - 1)) + 1;
   return makePiece(type);
+}
+
+// Siguiente pieza según prioridad: especial > simple > aleatoria
+function nextPiece() {
+  if (specialPending) { specialPending = false; return makeSpecial(); }
+  if (singlePending) { singlePending = false; return makePiece(SINGLE); }
+  return randomPiece();
+}
+
+function refillQueue() {
+  const want = Math.max(1, peekLeft);
+  while (queue.length < want) queue.push(nextPiece());
 }
 
 function makePiece(type) {
@@ -282,6 +314,7 @@ function clearLines(tspin, isSpecial) {
         if (board[r][c] === WILD) { board[r][c] = 0; wilds++; }
     score += wilds * 10 * level;
     lines += cleared;
+    energy = Math.min(ENERGY_MAX, energy + cleared * ENERGY_PER_LINE);
     if (board.every(row => row.every(v => v === 0))) {
       score += PC_SCORES[cleared] * level;
       addPopup('PERFECT CLEAR', '#ffffff');
@@ -362,6 +395,7 @@ function compact() {
 }
 
 function lockPiece() {
+  saveUndo();
   const tspin = isTSpin();
   const isSpecial = SPECIALS.includes(current.type);
   switch (current.type) {
@@ -379,14 +413,15 @@ function lockPiece() {
 }
 
 function spawn() {
-  current = next;
-  if (specialPending) { next = makeSpecial(); specialPending = false; }
-  else if (singlePending) { next = makePiece(SINGLE); singlePending = false; }
-  else next = randomPiece();
+  current = queue.shift();
+  if (peekLeft > 0) peekLeft--;
+  refillQueue();
+  next = queue[0];
   if (collide(current.shape, current.x, current.y)) {
     finish(false);
   }
   drawNext();
+  drawPeek();
 }
 
 function updateHUD() {
@@ -395,6 +430,10 @@ function updateHUD() {
   levelEl.textContent = level;
   comboEl.textContent = combo >= 2 ? `x${Math.min(combo, COMBO_MAX)}${b2b ? ' B2B' : ''}` : (b2b ? 'B2B' : '-');
   const glow = combo >= 6 ? '#ff5252' : combo >= 4 ? '#ff8a65' : combo >= 2 ? '#ffd54f' : null;
+  energyFill.style.width = `${energy / ENERGY_MAX * 100}%`;
+  const ready = energy >= ENERGY_MAX;
+  energyBar.classList.toggle('ready', ready);
+  energyLabel.textContent = ready ? 'LISTA: pulsa E' : `${Math.floor(energy)}%`;
   canvas.style.boxShadow = glow ? `0 0 ${10 + Math.min(combo, COMBO_MAX) * 3}px ${glow}` : '';
 }
 
@@ -553,6 +592,15 @@ function draw() {
     ctx.textBaseline = 'top';
     ctx.fillText(`CONGELADO ${Math.ceil(freezeLeft / 1000)}s`, canvas.width / 2, 6);
   }
+  if (slowLeft > 0) {
+    ctx.fillStyle = 'rgba(100,181,246,0.12)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#64b5f6';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`LENTO ${Math.ceil(slowLeft / 1000)}s`, canvas.width / 2, freezeLeft > 0 ? 26 : 6);
+  }
 }
 
 function drawNext() {
@@ -564,6 +612,131 @@ function drawNext() {
   for (let r = 0; r < shape.length; r++)
     for (let c = 0; c < shape[r].length; c++)
       drawBlock(nextCtx, offX + c, offY + r, shape[r][c], NB);
+}
+
+// Piezas 2-5 de la cola (la 1ª es NEXT); vacío si no hay "Ver siguientes" activo
+function drawPeek() {
+  const SB = 7;
+  peekCtx.clearRect(0, 0, peekCanvas.width, peekCanvas.height);
+  for (let i = 1; i < queue.length && i <= PEEK_COUNT - 1; i++) {
+    const shape = queue[i].shape;
+    const offX = (i - 1) * 4 + Math.floor((4 - shape[0].length) / 2);
+    const offY = Math.floor((4 - shape.length) / 2);
+    for (let r = 0; r < shape.length; r++)
+      for (let c = 0; c < shape[r].length; c++)
+        drawBlock(peekCtx, offX + c, offY + r, shape[r][c], SB);
+  }
+}
+
+function drawHold() {
+  const HB = 15;
+  holdCtx.clearRect(0, 0, holdCanvas.width, holdCanvas.height);
+  if (!holdType) return;
+  const shape = PIECES[holdType];
+  const offX = Math.floor((4 - shape[0].length) / 2);
+  const offY = Math.floor((4 - shape.length) / 2);
+  for (let r = 0; r < shape.length; r++)
+    for (let c = 0; c < shape[r].length; c++)
+      drawBlock(holdCtx, offX + c, offY + r, shape[r][c], HB);
+}
+
+// ---- Habilidades: cada una devuelve false si no se puede usar (no gasta energía) ----
+function saveUndo() {
+  lastLock = {
+    board: board.map(row => row.slice()), type: current.type, queue: queue.slice(), peekLeft,
+    score, lines, level, combo, b2b, specialPending, singlePending, freezeLeft, dropInterval,
+  };
+}
+
+function skillPeek() {
+  peekLeft = PEEK_COUNT;
+  refillQueue();
+  drawPeek();
+  return true;
+}
+
+function skillSwap() {
+  for (let tries = 0; tries < 10; tries++) {
+    const p = randomPiece();
+    if (p.type === current.type) continue;
+    p.y = current.y;
+    for (const kick of [0, -1, 1, -2, 2, -3, 3]) {
+      if (!collide(p.shape, current.x + kick, p.y)) {
+        p.x = current.x + kick;
+        current = p;
+        lastRotate = false;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function skillSlow() {
+  slowLeft = SLOW_MS;
+  return true;
+}
+
+function skillUndo() {
+  if (!lastLock) return false;
+  const s = lastLock;
+  lastLock = null;
+  board = s.board;
+  queue = s.queue;
+  peekLeft = s.peekLeft;
+  ({ score, lines, level, combo, b2b, specialPending, singlePending, freezeLeft, dropInterval } = s);
+  current = makePiece(s.type);
+  next = queue[0];
+  dropAccum = 0;
+  lastRotate = false;
+  drawNext();
+  drawPeek();
+  updateGoal();
+  return true;
+}
+
+function skillHold() {
+  if (!holdType) {
+    holdType = current.type;
+    spawn();
+  } else {
+    const p = makePiece(holdType);
+    if (collide(p.shape, p.x, p.y)) return false;
+    holdType = current.type;
+    current = p;
+    lastRotate = false;
+  }
+  drawHold();
+  return true;
+}
+
+const SKILL_FN = { peek: skillPeek, swap: skillSwap, slow: skillSlow, undo: skillUndo, hold: skillHold };
+
+function openSkillMenu() {
+  if (energy < ENERGY_MAX || choosing || paused || gameOver) return;
+  choosing = true;
+  cancelAnimationFrame(animId);
+  skillOverlay.classList.remove('hidden');
+}
+
+function closeSkillMenu() {
+  if (!choosing) return;
+  choosing = false;
+  skillOverlay.classList.add('hidden');
+  lastTime = performance.now();
+  loop(lastTime);
+}
+
+function useSkill(name) {
+  if (!SKILL_FN[name]) return;
+  if (SKILL_FN[name]()) {
+    energy = 0;
+    addPopup(SKILL_NAMES[name], '#ffd54f');
+  } else {
+    addPopup('NO DISPONIBLE', '#e57373');
+  }
+  updateHUD();
+  closeSkillMenu();
 }
 
 function fmtTime(ms) {
@@ -599,6 +772,8 @@ function showOverlay(title, text, menu, win) {
 function showMenu() {
   gameOver = true;
   paused = false;
+  choosing = false;
+  skillOverlay.classList.add('hidden');
   cancelAnimationFrame(animId);
   showOverlay('TETRIS', 'Elige un modo', true, true);
 }
@@ -645,6 +820,7 @@ function checkGoals() {
 function addGarbage() {
   if (board[0].some(v => v)) { finish(false); return; }
   const hole = Math.floor(Math.random() * COLS);
+  lastLock = null;  // el tablero cambió: no se puede deshacer
   board.shift();
   board.push(Array.from({ length: COLS }, (_, c) => (c === hole ? 0 : FIXED)));
   if (collide(current.shape, current.x, current.y)) {
@@ -688,13 +864,14 @@ function loop(ts) {
   lastTime = ts;
   tickChallenge(dt);
   if (!gameOver) {
+    if (slowLeft > 0) slowLeft = Math.max(0, slowLeft - dt);
     if (freezeLeft > 0) freezeLeft = Math.max(0, freezeLeft - dt);
     else dropAccum += dt;
     flashLeft = Math.max(0, flashLeft - dt);
     shakeLeft = Math.max(0, shakeLeft - dt);
     popups.forEach(p => { p.t -= dt; });
     popups = popups.filter(p => p.t > 0);
-    if (dropAccum >= dropInterval) {
+    if (dropAccum >= dropInterval * (slowLeft > 0 ? SLOW_FACTOR : 1)) {
       dropAccum = 0;
       if (!collide(current.shape, current.x, current.y + 1)) {
         current.y++;
@@ -721,6 +898,14 @@ function init(newMode) {
   specialPending = false;
   singlePending = false;
   freezeLeft = 0;
+  queue = [];
+  peekLeft = 0;
+  holdType = 0;
+  energy = 0;
+  slowLeft = 0;
+  lastLock = null;
+  choosing = false;
+  skillOverlay.classList.add('hidden');
   combo = 0;
   b2b = false;
   lastRotate = false;
@@ -735,8 +920,9 @@ function init(newMode) {
   reverseOn = false;
   if (cfg.fixedRows) placeFixed(cfg.fixedRows);
   lastTime = performance.now();
-  next = randomPiece();
+  refillQueue();
   spawn();
+  drawHold();
   modeNameEl.textContent = cfg.name;
   updateGoal();
   updateHUD();
@@ -748,6 +934,12 @@ function init(newMode) {
 
 document.addEventListener('keydown', e => {
   if (e.code === 'KeyM') { muted = !muted; return; }
+  if (choosing) {
+    const i = Number(e.key) - 1;
+    if (e.code === 'KeyE' || e.code === 'Escape') closeSkillMenu();
+    else if (SKILL_KEYS[i]) useSkill(SKILL_KEYS[i]);
+    return;
+  }
   if (e.code === 'KeyP') { togglePause(); return; }
   if (paused || gameOver) return;
   getAudio(); // el navegador exige un gesto del usuario antes de sonar
@@ -765,6 +957,9 @@ document.addEventListener('keydown', e => {
     case 'KeyX':
       tryRotate();
       break;
+    case 'KeyE':
+      openSkillMenu();
+      break;
     case 'Space':
       e.preventDefault();
       hardDrop();
@@ -775,6 +970,13 @@ document.addEventListener('keydown', e => {
 
 restartBtn.addEventListener('click', () => { restartBtn.blur(); init(); });
 menuBtn.addEventListener('click', () => { menuBtn.blur(); showMenu(); });
+skillMenu.addEventListener('click', e => {
+  const btn = e.target.closest('[data-skill]');
+  if (!btn) return;
+  btn.blur();
+  useSkill(btn.dataset.skill);
+});
+skillCancel.addEventListener('click', () => { skillCancel.blur(); closeSkillMenu(); });
 modeMenu.addEventListener('click', e => {
   const btn = e.target.closest('[data-mode]');
   if (!btn) return;
@@ -791,6 +993,7 @@ function applyTheme(theme) {
   // repintar al instante (el loop está detenido en pausa / game over)
   if (current) draw();
   if (next) drawNext();
+  if (queue) { drawPeek(); drawHold(); }
 }
 
 function loadTheme() {

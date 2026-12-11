@@ -43,6 +43,18 @@
         <div class="panel-section">
           <span class="label">NEXT</span>
           <canvas id="next-canvas" width="120" height="120"></canvas>
+          <canvas id="peek-canvas" width="120" height="28"></canvas>
+        </div>
+
+        <div class="panel-section">
+          <span class="label">RESERVA</span>
+          <canvas id="hold-canvas" width="60" height="60"></canvas>
+        </div>
+
+        <div class="panel-section">
+          <span class="label">ENERGÍA</span>
+          <div id="energy-bar"><div id="energy-fill"></div></div>
+          <span class="value small" id="energy-label">0%</span>
         </div>
 
         <div class="panel-section controls">
@@ -53,6 +65,7 @@
             <li><kbd>↓</kbd> bajar</li>
             <li><kbd>Space</kbd> caída</li>
             <li><kbd>P</kbd> pausa</li>
+            <li><kbd>E</kbd> habilidad (barra llena)</li>
             <li><kbd>M</kbd> sonido</li>
           </ul>
         </div>
@@ -83,6 +96,20 @@
           <button id="theme-toggle" type="button" aria-label="Cambiar tema">Modo claro</button>
         </div>
       </aside>
+    </div>
+
+    <div id="skill-overlay" class="overlay hidden">
+      <div class="overlay-box">
+        <p id="skill-title">ELIGE UNA HABILIDAD</p>
+        <div id="skill-menu">
+          <button type="button" data-skill="peek"><b>1 · Ver siguientes</b><span>Muestra las próximas 5 piezas</span></button>
+          <button type="button" data-skill="swap"><b>2 · Intercambiar</b><span>Cambia la pieza actual por otra al azar</span></button>
+          <button type="button" data-skill="slow"><b>3 · Ralentizar</b><span>Caída más lenta durante 10s</span></button>
+          <button type="button" data-skill="undo"><b>4 · Deshacer</b><span>Revierte la última colocación</span></button>
+          <button type="button" data-skill="hold"><b>5 · Reservar</b><span>Guarda la pieza; si ya hay una, las cambia</span></button>
+        </div>
+        <button id="skill-cancel" type="button">Cancelar (E)</button>
+      </div>
     </div>
 
     <div id="overlay" class="overlay hidden">

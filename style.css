@@ -116,7 +116,9 @@ body {
   letter-spacing: 1px;
 }
 
-#next-canvas {
+#next-canvas,
+#hold-canvas,
+#peek-canvas {
   display: block;
   border: 1px solid var(--border);
   background: var(--board-bg);
@@ -236,7 +238,8 @@ kbd {
   display: none;
 }
 
-#menu-btn {
+#menu-btn,
+#skill-cancel {
   background: var(--kbd-bg);
   color: var(--text);
   border: 1px solid var(--kbd-border);
@@ -251,13 +254,15 @@ kbd {
   border-color: var(--accent);
 }
 
-#mode-menu {
+#mode-menu,
+#skill-menu {
   display: grid;
   gap: 8px;
   width: 280px;
 }
 
-#mode-menu button {
+#mode-menu button,
+#skill-menu button {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -271,11 +276,50 @@ kbd {
   font-size: 14px;
 }
 
-#mode-menu button span {
+#mode-menu button span,
+#skill-menu button span {
   font-size: 11px;
   color: var(--muted);
 }
 
-#mode-menu button:hover {
+#mode-menu button:hover,
+#skill-menu button:hover {
   border-color: var(--accent);
+}
+
+/* ---- Habilidades ---- */
+#skill-title {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  color: var(--accent);
+}
+
+#peek-canvas {
+  margin-top: 4px;
+}
+
+#energy-bar {
+  height: 14px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--board-bg);
+  overflow: hidden;
+}
+
+#energy-fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+
+#energy-bar.ready #energy-fill {
+  background: #ffd54f;
+  animation: energy-pulse 0.8s infinite alternate;
+}
+
+@keyframes energy-pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
 }
