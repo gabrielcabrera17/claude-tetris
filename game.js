@@ -20,6 +20,10 @@ const COLORS = [
   '#a1887f', // G - gravedad
   '#80deea', // C - congelar
   '#f5f5f5', // W - comodín (solo en el tablero)
+  '#4db6ac', // + - pentominó cruz
+  '#9575cd', // U - pentominó U
+  '#aed581', // Y - pentominó Y
+  '#ffcc80', // 1 - pieza simple 1×1 (recompensa)
 ];
 
 const BOMB = 9;        // índice de la bomba (no sale en el sorteo aleatorio)
@@ -28,8 +32,11 @@ const TINTE = 11;
 const GRAVEDAD = 12;
 const CONGELAR = 13;
 const WILD = 14;       // comodín: celda del tablero, nunca pieza
+const PENTOMINOES = [15, 16, 17];  // cruz, U, Y: salen ocasionalmente
+const PENTA_CHANCE = 0.1;          // probabilidad por pieza
+const SINGLE = 18;                 // 1×1 de recompensa tras un Tetris
 const SPECIALS = [BOMB, RAYO, TINTE, GRAVEDAD, CONGELAR];
-const SPECIAL_EVERY = 5;   // cada cuántas líneas aparece una pieza especial
+const SPECIAL_EVERY = 3;   // cada cuántas líneas aparece una pieza especial
 const FREEZE_MS = 5000;
 
 const PIECES = [
@@ -48,6 +55,10 @@ const PIECES = [
   [[12]],                                      // G - gravedad (1×1)
   [[13]],                                      // C - congelar (1×1)
   null,                                        // W - comodín (solo tablero)
+  [[0,15,0],[15,15,15],[0,15,0]],             // + - cruz
+  [[16,0,16],[16,16,16],[0,0,0]],             // U
+  [[0,0,0,0],[17,17,17,17],[0,17,0,0],[0,0,0,0]], // Y
+  [[18]],                                      // 1×1 - simple
 ];
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
@@ -64,7 +75,7 @@ const overlayTitle = document.getElementById('overlay-title');
 const overlayScore = document.getElementById('overlay-score');
 const restartBtn = document.getElementById('restart-btn');
 
-let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, specialPending, freezeLeft;
+let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, specialPending, singlePending, freezeLeft;
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
@@ -76,7 +87,13 @@ function makeSpecial() {
 }
 
 function randomPiece() {
-  const type = Math.floor(Math.random() * (BOMB - 1)) + 1;
+  const type = Math.random() < PENTA_CHANCE
+    ? PENTOMINOES[Math.floor(Math.random() * PENTOMINOES.length)]
+    : Math.floor(Math.random() * (BOMB - 1)) + 1;
+  return makePiece(type);
+}
+
+function makePiece(type) {
   const shape = PIECES[type].map(row => [...row]);
   return { type, shape, x: Math.floor(COLS / 2) - Math.floor(shape[0].length / 2), y: 0 };
 }
@@ -133,6 +150,7 @@ function clearLines() {
     }
   }
   if (cleared) {
+    if (cleared === 4) singlePending = true;
     if (Math.floor((lines + cleared) / SPECIAL_EVERY) > Math.floor(lines / SPECIAL_EVERY)) specialPending = true;
     // los comodines desaparecen con cualquier línea
     let wilds = 0;
@@ -228,8 +246,9 @@ function lockPiece() {
 
 function spawn() {
   current = next;
-  next = specialPending ? makeSpecial() : randomPiece();
-  specialPending = false;
+  if (specialPending) { next = makeSpecial(); specialPending = false; }
+  else if (singlePending) { next = makePiece(SINGLE); singlePending = false; }
+  else next = randomPiece();
   if (collide(current.shape, current.x, current.y)) {
     endGame();
   }
@@ -422,6 +441,7 @@ function init() {
   paused = false;
   gameOver = false;
   specialPending = false;
+  singlePending = false;
   freezeLeft = 0;
   dropInterval = 1000;
   dropAccum = 0;
