@@ -24,6 +24,7 @@ const COLORS = [
   '#9575cd', // U - pentominó U
   '#aed581', // Y - pentominó Y
   '#ffcc80', // 1 - pieza simple 1×1 (recompensa)
+  '#546e7a', // F - bloque fijo / basura (solo en el tablero)
 ];
 
 const BOMB = 9;        // índice de la bomba (no sale en el sorteo aleatorio)
@@ -35,6 +36,7 @@ const WILD = 14;       // comodín: celda del tablero, nunca pieza
 const PENTOMINOES = [15, 16, 17];  // cruz, U, Y: salen ocasionalmente
 const PENTA_CHANCE = 0.1;          // probabilidad por pieza
 const SINGLE = 18;                 // 1×1 de recompensa tras un Tetris
+const FIXED = 19;                  // bloque fijo o basura: celda del tablero, nunca pieza
 const SPECIALS = [BOMB, RAYO, TINTE, GRAVEDAD, CONGELAR];
 const SPECIAL_EVERY = 3;   // cada cuántas líneas aparece una pieza especial
 const FREEZE_MS = 5000;
@@ -59,7 +61,19 @@ const PIECES = [
   [[16,0,16],[16,16,16],[0,0,0]],             // U
   [[0,0,0,0],[17,17,17,17],[0,17,0,0],[0,0,0,0]], // Y
   [[18]],                                      // 1×1 - simple
+  null,                                        // F - fijo (solo tablero)
 ];
+
+// Modos de juego: reglas declarativas (ver checkGoals / loop / draw)
+const CHALLENGES = {
+  classic:   { name: 'Clásico' },
+  sprint:    { name: 'Sprint 40', timeLimit: 120000, goalLines: 40 },
+  garbage:   { name: 'Basura', timeLimit: 120000, survive: true, garbageEvery: 10000 },
+  fixed:     { name: 'Bloques fijos', fixedRows: 8 },
+  invisible: { name: 'Invisible', invisible: true, goalLines: 20 },
+  reverse:   { name: 'Rotación inversa', reverseFrom: 4, goalLevel: 8 },
+};
+const FIXED_DENSITY = 0.45;  // prob. de bloque fijo por celda al iniciar
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
 const TSPIN_SCORES = [400, 800, 1200, 1600];  // T-spin con 0..3 líneas
@@ -82,9 +96,14 @@ const overlayTitle = document.getElementById('overlay-title');
 const overlayScore = document.getElementById('overlay-score');
 const restartBtn = document.getElementById('restart-btn');
 const comboEl = document.getElementById('combo');
+const modeNameEl = document.getElementById('mode-name');
+const goalEl = document.getElementById('goal');
+const modeMenu = document.getElementById('mode-menu');
+const menuBtn = document.getElementById('menu-btn');
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, specialPending, singlePending, freezeLeft;
 let combo, b2b, lastRotate, popups, flashRows, flashLeft, shakeLeft;
+let mode = 'classic', timeLeft = 0, garbageAccum = 0, reverseOn = false;
 let muted = false, audioCtx = null;
 
 // ---- Sonido (Web Audio, sin archivos) ----
@@ -171,8 +190,17 @@ function rotateCW(shape) {
   return result;
 }
 
+function rotateCCW(shape) {
+  const rows = shape.length, cols = shape[0].length;
+  const result = Array.from({ length: cols }, () => new Array(rows).fill(0));
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++)
+      result[cols - 1 - c][r] = shape[r][c];
+  return result;
+}
+
 function tryRotate() {
-  const rotated = rotateCW(current.shape);
+  const rotated = (reverseOn ? rotateCCW : rotateCW)(current.shape);
   const kicks = [0, -1, 1, -2, 2];
   for (const kick of kicks) {
     if (!collide(rotated, current.x + kick, current.y)) {
@@ -318,7 +346,7 @@ function lightning(cx, cy) {
 // Tinte: el color del bloque bajo la pieza pasa a comodín
 function tint(cx, cy) {
   const target = cy + 1 < ROWS ? board[cy + 1][cx] : 0;
-  if (!target || target === WILD) return;
+  if (!target || target === WILD || target === FIXED) return;
   for (let r = 0; r < ROWS; r++)
     for (let c = 0; c < COLS; c++)
       if (board[r][c] === target) board[r][c] = WILD;
@@ -346,7 +374,8 @@ function lockPiece() {
   }
   clearLines(tspin, isSpecial);
   lastRotate = false;
-  spawn();
+  checkGoals();
+  if (!gameOver) spawn();
 }
 
 function spawn() {
@@ -355,7 +384,7 @@ function spawn() {
   else if (singlePending) { next = makePiece(SINGLE); singlePending = false; }
   else next = randomPiece();
   if (collide(current.shape, current.x, current.y)) {
-    endGame();
+    finish(false);
   }
   drawNext();
 }
@@ -426,6 +455,14 @@ function drawBlock(context, x, y, colorIndex, size, alpha) {
       }
       context.stroke();
       break;
+    case FIXED:
+      context.beginPath();
+      context.moveTo(cx - 8 * u, cy - 8 * u);
+      context.lineTo(cx + 8 * u, cy + 8 * u);
+      context.moveTo(cx + 8 * u, cy - 8 * u);
+      context.lineTo(cx - 8 * u, cy + 8 * u);
+      context.stroke();
+      break;
     case WILD: {
       const g = context.createLinearGradient(x * size, y * size, (x + 1) * size, (y + 1) * size);
       ['#ff5252', '#ffd54f', '#81c784', '#64b5f6', '#ba68c8'].forEach((col, i) => g.addColorStop(i / 4, col));
@@ -468,10 +505,11 @@ function draw() {
   }
   drawGrid();
 
-  // board
-  for (let r = 0; r < ROWS; r++)
-    for (let c = 0; c < COLS; c++)
-      drawBlock(ctx, c, r, board[r][c], BLOCK);
+  // tablero (en modo invisible las celdas fijadas no se ven hasta terminar)
+  if (!(CHALLENGES[mode].invisible && !gameOver))
+    for (let r = 0; r < ROWS; r++)
+      for (let c = 0; c < COLS; c++)
+        drawBlock(ctx, c, r, board[r][c], BLOCK);
 
   // ghost
   const gy = ghostY();
@@ -528,51 +566,152 @@ function drawNext() {
       drawBlock(nextCtx, offX + c, offY + r, shape[r][c], NB);
 }
 
-function endGame() {
+function fmtTime(ms) {
+  const t = Math.ceil(Math.max(0, ms) / 1000);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
+function goalText() {
+  const cfg = CHALLENGES[mode];
+  const parts = [];
+  if (cfg.goalLines) parts.push(`Líneas ${lines}/${cfg.goalLines}`);
+  if (cfg.goalLevel) parts.push(`Nivel ${level}/${cfg.goalLevel}${reverseOn ? ' ↺' : ''}`);
+  if (cfg.fixedRows) parts.push(`Fijos: ${board.reduce((n, row) => n + row.filter(v => v === FIXED).length, 0)}`);
+  if (cfg.timeLimit) parts.push(`${cfg.survive ? 'Sobrevive ' : ''}${fmtTime(timeLeft)}`);
+  return parts.join(' · ') || '-';
+}
+
+function updateGoal() {
+  const text = goalText();
+  if (goalEl.textContent !== text) goalEl.textContent = text;
+}
+
+function showOverlay(title, text, menu, win) {
+  overlayTitle.textContent = title;
+  overlayTitle.classList.toggle('win', !!win);
+  overlayScore.textContent = text;
+  modeMenu.classList.toggle('hidden', !menu);
+  restartBtn.classList.toggle('hidden', menu);
+  menuBtn.classList.toggle('hidden', menu);
+  overlay.classList.remove('hidden');
+}
+
+function showMenu() {
+  gameOver = true;
+  paused = false;
+  cancelAnimationFrame(animId);
+  showOverlay('TETRIS', 'Elige un modo', true, true);
+}
+
+function finish(won, title) {
+  if (gameOver) return;
   gameOver = true;
   cancelAnimationFrame(animId);
-  overlayTitle.textContent = 'GAME OVER';
-  overlayScore.textContent = `Puntuación: ${score.toLocaleString()}`;
-  overlay.classList.remove('hidden');
+  const cfg = CHALLENGES[mode];
+  let text = `Puntuación: ${score.toLocaleString()}`;
+  if (cfg.timeLimit) text += ` · Tiempo ${fmtTime(cfg.timeLimit - Math.max(0, timeLeft))}`;
+  showOverlay(title ?? (won ? '¡DESAFÍO SUPERADO!' : 'GAME OVER'), text, false, won);
+  updateGoal();
+  draw();
 }
 
 function togglePause() {
   if (gameOver) return;
   paused = !paused;
   if (!paused) {
+    overlay.classList.add('hidden');
     lastTime = performance.now();
     loop(lastTime);
   } else {
     cancelAnimationFrame(animId);
-    overlayTitle.textContent = 'PAUSA';
-    overlayScore.textContent = '';
-    overlay.classList.remove('hidden');
+    showOverlay('PAUSA', '', false, false);
   }
+}
+
+// Condiciones de victoria y cambios de regla; se llama tras cada pieza fijada
+function checkGoals() {
+  const cfg = CHALLENGES[mode];
+  if (cfg.reverseFrom && !reverseOn && level >= cfg.reverseFrom) {
+    reverseOn = true;
+    addPopup('¡ROTACIÓN INVERSA!', '#ff8a65');
+  }
+  updateGoal();
+  if (cfg.goalLines && lines >= cfg.goalLines) finish(true);
+  else if (cfg.goalLevel && level >= cfg.goalLevel) finish(true);
+  else if (cfg.fixedRows && !board.some(row => row.includes(FIXED))) finish(true);
+}
+
+// Fila de basura desde abajo con un hueco; la pieza en caída se levanta si hace falta
+function addGarbage() {
+  if (board[0].some(v => v)) { finish(false); return; }
+  const hole = Math.floor(Math.random() * COLS);
+  board.shift();
+  board.push(Array.from({ length: COLS }, (_, c) => (c === hole ? 0 : FIXED)));
+  if (collide(current.shape, current.x, current.y)) {
+    current.y--;
+    if (collide(current.shape, current.x, current.y)) { finish(false); return; }
+  }
+  shakeLeft = SHAKE_MS;
+}
+
+// Bloques fijos aleatorios en las filas inferiores, nunca una fila completa
+function placeFixed(rows) {
+  for (let r = ROWS - rows; r < ROWS; r++) {
+    const hole = Math.floor(Math.random() * COLS);
+    for (let c = 0; c < COLS; c++)
+      if (c !== hole && Math.random() < FIXED_DENSITY) board[r][c] = FIXED;
+  }
+}
+
+function tickChallenge(dt) {
+  const cfg = CHALLENGES[mode];
+  if (cfg.timeLimit) {
+    timeLeft -= dt;
+    if (timeLeft <= 0) {
+      timeLeft = 0;
+      if (cfg.survive) finish(true); else finish(false, 'TIEMPO AGOTADO');
+      return;
+    }
+  }
+  if (cfg.garbageEvery) {
+    garbageAccum += dt;
+    if (garbageAccum >= cfg.garbageEvery) {
+      garbageAccum -= cfg.garbageEvery;
+      addGarbage();
+    }
+  }
+  updateGoal();
 }
 
 function loop(ts) {
   const dt = ts - lastTime;
   lastTime = ts;
-  if (freezeLeft > 0) freezeLeft = Math.max(0, freezeLeft - dt);
-  else dropAccum += dt;
-  flashLeft = Math.max(0, flashLeft - dt);
-  shakeLeft = Math.max(0, shakeLeft - dt);
-  popups.forEach(p => { p.t -= dt; });
-  popups = popups.filter(p => p.t > 0);
-  if (dropAccum >= dropInterval) {
-    dropAccum = 0;
-    if (!collide(current.shape, current.x, current.y + 1)) {
-      current.y++;
-      lastRotate = false;
-    } else {
-      lockPiece();
+  tickChallenge(dt);
+  if (!gameOver) {
+    if (freezeLeft > 0) freezeLeft = Math.max(0, freezeLeft - dt);
+    else dropAccum += dt;
+    flashLeft = Math.max(0, flashLeft - dt);
+    shakeLeft = Math.max(0, shakeLeft - dt);
+    popups.forEach(p => { p.t -= dt; });
+    popups = popups.filter(p => p.t > 0);
+    if (dropAccum >= dropInterval) {
+      dropAccum = 0;
+      if (!collide(current.shape, current.x, current.y + 1)) {
+        current.y++;
+        lastRotate = false;
+      } else {
+        lockPiece();
+      }
     }
   }
   draw();
+  if (gameOver) return;
   animId = requestAnimationFrame(loop);
 }
 
-function init() {
+function init(newMode) {
+  if (typeof newMode === 'string') mode = newMode;
+  const cfg = CHALLENGES[mode];
   board = createBoard();
   score = 0;
   lines = 0;
@@ -591,9 +730,15 @@ function init() {
   shakeLeft = 0;
   dropInterval = 1000;
   dropAccum = 0;
+  timeLeft = cfg.timeLimit || 0;
+  garbageAccum = 0;
+  reverseOn = false;
+  if (cfg.fixedRows) placeFixed(cfg.fixedRows);
   lastTime = performance.now();
   next = randomPiece();
   spawn();
+  modeNameEl.textContent = cfg.name;
+  updateGoal();
   updateHUD();
   overlay.classList.add('hidden');
   canvas.style.boxShadow = '';
@@ -628,7 +773,14 @@ document.addEventListener('keydown', e => {
   updateHUD();
 });
 
-restartBtn.addEventListener('click', init);
+restartBtn.addEventListener('click', () => { restartBtn.blur(); init(); });
+menuBtn.addEventListener('click', () => { menuBtn.blur(); showMenu(); });
+modeMenu.addEventListener('click', e => {
+  const btn = e.target.closest('[data-mode]');
+  if (!btn) return;
+  btn.blur();
+  init(btn.dataset.mode);
+});
 
 // ---- Tema claro / oscuro (oscuro por defecto) ----
 const themeToggle = document.getElementById('theme-toggle');
@@ -658,4 +810,4 @@ themeToggle.addEventListener('click', () => {
 
 applyTheme(loadTheme());
 
-init();
+showMenu();

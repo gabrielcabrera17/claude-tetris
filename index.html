@@ -15,6 +15,14 @@
 
       <aside class="panel">
         <div class="panel-section">
+          <span class="label">MODO</span>
+          <span class="value small" id="mode-name">-</span>
+        </div>
+        <div class="panel-section">
+          <span class="label">OBJETIVO</span>
+          <span class="value small" id="goal">-</span>
+        </div>
+        <div class="panel-section">
           <span class="label">SCORE</span>
           <span class="value" id="score">0</span>
         </div>
@@ -81,7 +89,16 @@
       <div class="overlay-box">
         <p id="overlay-title">GAME OVER</p>
         <p id="overlay-score"></p>
+        <div id="mode-menu" class="hidden">
+          <button type="button" data-mode="classic"><b>Clásico</b><span>Sin fin, a por la mejor puntuación</span></button>
+          <button type="button" data-mode="sprint"><b>Sprint 40</b><span>Limpia 40 líneas en 2 minutos</span></button>
+          <button type="button" data-mode="garbage"><b>Basura</b><span>Sobrevive 2 min: sube basura cada 10s</span></button>
+          <button type="button" data-mode="fixed"><b>Bloques fijos</b><span>Elimina todos los bloques grises</span></button>
+          <button type="button" data-mode="invisible"><b>Invisible</b><span>Las piezas se ocultan al tocar suelo. 20 líneas</span></button>
+          <button type="button" data-mode="reverse"><b>Rotación inversa</b><span>Desde el nivel 4 rota al revés. Llega al 8</span></button>
+        </div>
         <button id="restart-btn">Reiniciar</button>
+        <button id="menu-btn" type="button">Menú</button>
       </div>
     </div>
   </div>

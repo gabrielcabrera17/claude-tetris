@@ -79,6 +79,19 @@ Después abre `http://localhost:8000` en el navegador.
 
 ---
 
+## Modos de juego
+
+Al abrir el juego aparece un menú. Cada modo tiene su objetivo:
+
+| Modo | Regla | Victoria |
+|---|---|---|
+| Clásico | Sin fin | — |
+| Sprint 40 | 2 minutos de tiempo | Limpiar 40 líneas |
+| Basura | Sube una fila gris con un hueco cada 10 s | Sobrevivir 2 minutos |
+| Bloques fijos | Tablero con bloques grises prefijados | Eliminarlos todos |
+| Invisible | Las piezas se ocultan al fijarse | Limpiar 20 líneas |
+| Rotación inversa | Desde el nivel 4 la rotación va al revés | Llegar al nivel 8 |
+
 ## Controles
 
 | Tecla     | Acción                            |

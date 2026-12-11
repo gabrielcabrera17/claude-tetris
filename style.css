@@ -220,3 +220,62 @@ kbd {
 #restart-btn:hover {
   background: var(--accent-hover);
 }
+
+#overlay-title.win {
+  color: var(--accent);
+}
+
+.value.small {
+  font-size: 14px;
+  letter-spacing: 0;
+  min-height: 18px;
+}
+
+.overlay-box .hidden,
+#mode-menu.hidden {
+  display: none;
+}
+
+#menu-btn {
+  background: var(--kbd-bg);
+  color: var(--text);
+  border: 1px solid var(--kbd-border);
+  border-radius: 6px;
+  padding: 8px 28px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#menu-btn:hover {
+  border-color: var(--accent);
+}
+
+#mode-menu {
+  display: grid;
+  gap: 8px;
+  width: 280px;
+}
+
+#mode-menu button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  background: var(--kbd-bg);
+  color: var(--text);
+  border: 1px solid var(--kbd-border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+#mode-menu button span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+#mode-menu button:hover {
+  border-color: var(--accent);
+}
