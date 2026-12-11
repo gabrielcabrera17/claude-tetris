@@ -16,14 +16,14 @@ Verification is manual: play in the browser.
 
 ## Architecture
 
-All logic lives in `game.js` as top-level functions sharing module-level mutable state (`board`, `current`, `next`, `score`, `lines`, `level`, `paused`, `gameOver`, `dropAccum`, `dropInterval`, `animId`). `index.html` only supplies DOM elements that `game.js` grabs by id at load time (`board`, `next-canvas`, `score`, `lines`, `level`, `overlay`, `overlay-title`, `overlay-score`, `restart-btn`) — renaming an id breaks the script.
+All logic lives in `game.js` as top-level functions sharing module-level mutable state (`board`, `current`, `next`, `score`, `lines`, `level`, `paused`, `gameOver`, `dropAccum`, `dropInterval`, `animId`). `index.html` only supplies DOM elements that `game.js` grabs by id at load time (`board`, `next-canvas`, `score`, `lines`, `level`, `combo`, `overlay`, `overlay-title`, `overlay-score`, `restart-btn`) — renaming an id breaks the script.
 
 - **Board model**: `ROWS × COLS` matrix; `0` = empty, `1–8` = piece type (`9–13` = specials (bomb, rayo, tinte, gravedad, congelar): 1×1 pieces never merged into the board, never in the random pool; one random `SPECIALS` entry spawned via `specialPending` every `SPECIAL_EVERY` lines, effect applied in `lockPiece()`; `14` = `WILD` board-only cell created by tinte, wiped on any line clear; congelar sets `freezeLeft` ms, which `loop()` drains instead of accumulating `dropAccum`). `15–17` = pentominoes (cruz, U, Y) drawn from the random pool with probability `PENTA_CHANCE`; `18` = `SINGLE` 1×1 normal piece (merges like any piece) queued via `singlePending` after clearing 4 lines at once, lower priority than specials). The same index keys into both `PIECES` and `COLORS`, and piece shape matrices store their type index as the cell value, so `merge()` copies color directly.
 - **Rendering**: `draw()` repaints everything each frame (grid, locked cells, ghost at alpha 0.2, current piece). `drawNext()` is called only from `spawn()` and assumes a 4×4 grid at 30px (matches 120×120 `next-canvas`).
 - **Loop**: `requestAnimationFrame` accumulates `dt` into `dropAccum`; gravity steps when it exceeds `dropInterval`. Pause/game over stop the loop via `cancelAnimationFrame(animId)`; resume calls `loop()` again after resetting `lastTime`.
 - **Piece lifecycle**: `lockPiece()` → `merge()` → `clearLines()` (updates score/level/speed) → `spawn()` (game over if new piece collides immediately).
 - **Rotation**: `rotateCW` (transpose + reverse) with simple horizontal kicks `[0,-1,1,-2,2]` in `tryRotate`; not SRS.
-- **Scoring/speed**: `LINE_SCORES[cleared] * level`; soft drop +1/row, hard drop +2/row; level = `floor(lines/10)+1`; `dropInterval = max(100, 1000 - (level-1)*90)`.
+- **Scoring/speed**: `clearLines(tspin, isSpecial)` scores `(tspin ? TSPIN_SCORES : LINE_SCORES)[cleared] * level * min(combo, COMBO_MAX) * (B2B ? 1.5 : 1)` plus `PC_SCORES` on empty board. `combo` resets on a non-special lock with no clear; `b2b` set by Tetris/T-spin-with-lines, broken by 1–3 line normal clear. T-spin = type 3 + `lastRotate` + ≥3 corners filled (`isTSpin()`). Effects: `popups`, `flashRows/flashLeft`, `shakeLeft` drained in `loop()`; Web Audio `sfx()` (no files), `KeyM` mutes; soft drop +1/row, hard drop +2/row; level = `floor(lines/10)+1`; `dropInterval = max(100, 1000 - (level-1)*90)`.
 
 ## Gotchas
 

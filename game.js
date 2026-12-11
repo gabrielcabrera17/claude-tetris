@@ -62,6 +62,13 @@ const PIECES = [
 ];
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
+const TSPIN_SCORES = [400, 800, 1200, 1600];  // T-spin con 0..3 líneas
+const PC_SCORES = [0, 800, 1200, 1800, 2000]; // Perfect Clear según líneas
+const COMBO_MAX = 10;   // tope del multiplicador de combo
+const B2B_MULT = 1.5;   // multiplicador Back-to-Back
+const POPUP_MS = 1200;
+const FLASH_MS = 200;
+const SHAKE_MS = 250;
 
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
@@ -74,8 +81,52 @@ const overlay = document.getElementById('overlay');
 const overlayTitle = document.getElementById('overlay-title');
 const overlayScore = document.getElementById('overlay-score');
 const restartBtn = document.getElementById('restart-btn');
+const comboEl = document.getElementById('combo');
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, specialPending, singlePending, freezeLeft;
+let combo, b2b, lastRotate, popups, flashRows, flashLeft, shakeLeft;
+let muted = false, audioCtx = null;
+
+// ---- Sonido (Web Audio, sin archivos) ----
+function getAudio() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    audioCtx = new AC();
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function tone(freq, dur, type = 'square', delay = 0, vol = 0.08) {
+  if (muted) return;
+  const ac = getAudio();
+  if (!ac) return;
+  const t0 = ac.currentTime + delay;
+  const osc = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(vol, t0);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain).connect(ac.destination);
+  osc.start(t0);
+  osc.stop(t0 + dur);
+}
+
+function sfx(kind, n = 1) {
+  switch (kind) {
+    case 'line':  tone(440, 0.12, 'square'); break;
+    case 'combo': tone(440 * Math.pow(2, n / 12), 0.14, 'triangle'); tone(660 * Math.pow(2, n / 12), 0.14, 'triangle', 0.07); break;
+    case 'tspin': tone(523, 0.1, 'sawtooth'); tone(784, 0.18, 'sawtooth', 0.09); break;
+    case 'b2b':   tone(587, 0.1, 'triangle'); tone(880, 0.2, 'triangle', 0.09); break;
+    case 'pc':    [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.25, 'triangle', i * 0.09, 0.1)); break;
+  }
+}
+
+function addPopup(text, color) {
+  popups.push({ text, color, t: POPUP_MS });
+}
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
@@ -127,6 +178,7 @@ function tryRotate() {
     if (!collide(rotated, current.x + kick, current.y)) {
       current.shape = rotated;
       current.x += kick;
+      lastRotate = true;
       return;
     }
   }
@@ -139,17 +191,60 @@ function merge() {
         board[current.y + r][current.x + c] = current.shape[r][c];
 }
 
-function clearLines() {
+// T-spin: pieza T, último movimiento fue rotación y ≥3 esquinas del 3×3 ocupadas
+function isTSpin() {
+  if (current.type !== 3 || !lastRotate) return false;
+  let filled = 0;
+  for (const [dx, dy] of [[0, 0], [2, 0], [0, 2], [2, 2]]) {
+    const nx = current.x + dx, ny = current.y + dy;
+    if (nx < 0 || nx >= COLS || ny >= ROWS || (ny >= 0 && board[ny][nx])) filled++;
+  }
+  return filled >= 3;
+}
+
+function clearLines(tspin, isSpecial) {
   let cleared = 0;
+  const rows = [];
   for (let r = ROWS - 1; r >= 0; r--) {
     if (board[r].every(v => v !== 0)) {
+      rows.push(r - cleared);
       board.splice(r, 1);
       board.unshift(new Array(COLS).fill(0));
       cleared++;
       r++;
     }
   }
+  if (!cleared) {
+    if (tspin) {
+      score += TSPIN_SCORES[0] * level;
+      addPopup('T-SPIN', '#ba68c8');
+      sfx('tspin');
+    }
+    if (!isSpecial) combo = 0;
+    updateHUD();
+    return;
+  }
   if (cleared) {
+    combo++;
+    const difficult = cleared === 4 || tspin;
+    const b2bActive = difficult && b2b;
+    b2b = difficult;
+    const mult = Math.min(combo, COMBO_MAX);
+    const base = tspin ? TSPIN_SCORES[Math.min(cleared, 3)] : LINE_SCORES[cleared];
+    score += Math.floor(base * level * mult * (b2bActive ? B2B_MULT : 1));
+    flashRows = rows;
+    flashLeft = FLASH_MS;
+
+    if (tspin) addPopup(['', 'T-SPIN SIMPLE', 'T-SPIN DOBLE', 'T-SPIN TRIPLE'][Math.min(cleared, 3)], '#ba68c8');
+    else if (cleared === 4) addPopup('¡TETRIS!', '#4dd0e1');
+    if (b2bActive) addPopup('BACK-TO-BACK x1.5', '#ffd54f');
+    if (combo >= 2) addPopup(`COMBO x${mult}`, '#ff8a65');
+
+    sfx(combo >= 2 ? 'combo' : 'line', combo);
+    if (tspin) sfx('tspin');
+    if (b2bActive) sfx('b2b');
+    if (combo >= 3) shakeLeft = SHAKE_MS;
+
     if (cleared === 4) singlePending = true;
     if (Math.floor((lines + cleared) / SPECIAL_EVERY) > Math.floor(lines / SPECIAL_EVERY)) specialPending = true;
     // los comodines desaparecen con cualquier línea
@@ -159,7 +254,12 @@ function clearLines() {
         if (board[r][c] === WILD) { board[r][c] = 0; wilds++; }
     score += wilds * 10 * level;
     lines += cleared;
-    score += (LINE_SCORES[cleared] || 0) * level;
+    if (board.every(row => row.every(v => v === 0))) {
+      score += PC_SCORES[cleared] * level;
+      addPopup('PERFECT CLEAR', '#ffffff');
+      sfx('pc');
+      shakeLeft = SHAKE_MS;
+    }
     level = Math.floor(lines / 10) + 1;
     dropInterval = Math.max(100, 1000 - (level - 1) * 90);
     updateHUD();
@@ -175,6 +275,7 @@ function ghostY() {
 function hardDrop() {
   const gy = ghostY();
   score += (gy - current.y) * 2;
+  if (gy > current.y) lastRotate = false;
   current.y = gy;
   lockPiece();
 }
@@ -182,6 +283,7 @@ function hardDrop() {
 function softDrop() {
   if (!collide(current.shape, current.x, current.y + 1)) {
     current.y++;
+    lastRotate = false;
     score += 1;
     updateHUD();
   } else {
@@ -232,6 +334,8 @@ function compact() {
 }
 
 function lockPiece() {
+  const tspin = isTSpin();
+  const isSpecial = SPECIALS.includes(current.type);
   switch (current.type) {
     case BOMB:     explode(current.x, current.y); break;
     case RAYO:     lightning(current.x, current.y); break;
@@ -240,7 +344,8 @@ function lockPiece() {
     case CONGELAR: freezeLeft = FREEZE_MS; break;
     default:       merge();
   }
-  clearLines();
+  clearLines(tspin, isSpecial);
+  lastRotate = false;
   spawn();
 }
 
@@ -259,6 +364,9 @@ function updateHUD() {
   scoreEl.textContent = score.toLocaleString();
   linesEl.textContent = lines;
   levelEl.textContent = level;
+  comboEl.textContent = combo >= 2 ? `x${Math.min(combo, COMBO_MAX)}${b2b ? ' B2B' : ''}` : (b2b ? 'B2B' : '-');
+  const glow = combo >= 6 ? '#ff5252' : combo >= 4 ? '#ff8a65' : combo >= 2 ? '#ffd54f' : null;
+  canvas.style.boxShadow = glow ? `0 0 ${10 + Math.min(combo, COMBO_MAX) * 3}px ${glow}` : '';
 }
 
 function drawBlock(context, x, y, colorIndex, size, alpha) {
@@ -353,6 +461,11 @@ function drawGrid() {
 
 function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  if (shakeLeft > 0) {
+    const k = 3 * (shakeLeft / SHAKE_MS);
+    ctx.translate((Math.random() * 2 - 1) * k, (Math.random() * 2 - 1) * k);
+  }
   drawGrid();
 
   // board
@@ -371,6 +484,27 @@ function draw() {
   for (let r = 0; r < current.shape.length; r++)
     for (let c = 0; c < current.shape[r].length; c++)
       drawBlock(ctx, current.x + c, current.y + r, current.shape[r][c], BLOCK);
+
+  // destello de líneas limpiadas
+  if (flashLeft > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${0.7 * flashLeft / FLASH_MS})`;
+    for (const r of flashRows) ctx.fillRect(0, r * BLOCK, canvas.width, BLOCK);
+  }
+  ctx.restore();
+
+  // textos flotantes
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 22px sans-serif';
+  popups.forEach((p, i) => {
+    const prog = 1 - p.t / POPUP_MS;
+    ctx.globalAlpha = Math.min(1, p.t / 400);
+    ctx.fillStyle = '#000';
+    ctx.fillText(p.text, canvas.width / 2 + 1, canvas.height / 2 - 40 * i - prog * 40 + 1);
+    ctx.fillStyle = p.color;
+    ctx.fillText(p.text, canvas.width / 2, canvas.height / 2 - 40 * i - prog * 40);
+  });
+  ctx.globalAlpha = 1;
 
   if (freezeLeft > 0) {
     ctx.fillStyle = 'rgba(128,222,234,0.18)';
@@ -421,10 +555,15 @@ function loop(ts) {
   lastTime = ts;
   if (freezeLeft > 0) freezeLeft = Math.max(0, freezeLeft - dt);
   else dropAccum += dt;
+  flashLeft = Math.max(0, flashLeft - dt);
+  shakeLeft = Math.max(0, shakeLeft - dt);
+  popups.forEach(p => { p.t -= dt; });
+  popups = popups.filter(p => p.t > 0);
   if (dropAccum >= dropInterval) {
     dropAccum = 0;
     if (!collide(current.shape, current.x, current.y + 1)) {
       current.y++;
+      lastRotate = false;
     } else {
       lockPiece();
     }
@@ -443,6 +582,13 @@ function init() {
   specialPending = false;
   singlePending = false;
   freezeLeft = 0;
+  combo = 0;
+  b2b = false;
+  lastRotate = false;
+  popups = [];
+  flashRows = [];
+  flashLeft = 0;
+  shakeLeft = 0;
   dropInterval = 1000;
   dropAccum = 0;
   lastTime = performance.now();
@@ -450,19 +596,22 @@ function init() {
   spawn();
   updateHUD();
   overlay.classList.add('hidden');
+  canvas.style.boxShadow = '';
   cancelAnimationFrame(animId);
   animId = requestAnimationFrame(loop);
 }
 
 document.addEventListener('keydown', e => {
+  if (e.code === 'KeyM') { muted = !muted; return; }
   if (e.code === 'KeyP') { togglePause(); return; }
   if (paused || gameOver) return;
+  getAudio(); // el navegador exige un gesto del usuario antes de sonar
   switch (e.code) {
     case 'ArrowLeft':
-      if (!collide(current.shape, current.x - 1, current.y)) current.x--;
+      if (!collide(current.shape, current.x - 1, current.y)) { current.x--; lastRotate = false; }
       break;
     case 'ArrowRight':
-      if (!collide(current.shape, current.x + 1, current.y)) current.x++;
+      if (!collide(current.shape, current.x + 1, current.y)) { current.x++; lastRotate = false; }
       break;
     case 'ArrowDown':
       softDrop();
