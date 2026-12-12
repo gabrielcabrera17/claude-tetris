@@ -106,6 +106,21 @@ Además, el botón **Modo claro / Modo oscuro** del panel lateral alterna el tem
 
 ---
 
+## Skins
+
+El selector **SKIN** del panel lateral cambia la apariencia sin recargar la página:
+
+| Skin | Aspecto |
+|---|---|
+| Retro | Bloques cuadrados de color plano (por defecto) |
+| Neon | Fondo negro y bloques con resplandor |
+| Pastel | Colores suaves y bordes redondeados |
+| Pixel art | Textura de píxeles sobre cada bloque |
+
+La preferencia se guarda en `localStorage`. Retro y Pixel art usan el fondo del tema claro u oscuro; Neon y Pastel imponen su propio fondo en los tableros.
+
+---
+
 ## Cómo funciona
 
 El juego se compone de tres archivos que cooperan:

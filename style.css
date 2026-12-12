@@ -151,6 +151,28 @@ kbd {
   color: var(--kbd-text);
 }
 
+/* ---- Selector de skin ---- */
+/* por encima de los overlays: se puede cambiar en menú, pausa y game over */
+.skin-section {
+  position: relative;
+  z-index: 1;
+}
+
+#skin-select {
+  background: var(--kbd-bg);
+  color: var(--text);
+  border: 1px solid var(--kbd-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#skin-select:hover {
+  border-color: var(--accent);
+}
+
 /* ---- Toggle de tema ---- */
 #theme-toggle {
   background: var(--kbd-bg);
