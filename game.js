@@ -92,6 +92,8 @@ const B2B_MULT = 1.5;   // multiplicador Back-to-Back
 const POPUP_MS = 1200;
 const FLASH_MS = 200;
 const SHAKE_MS = 250;
+const MAX_START_LEVEL = 10;
+const RESUME_GUARD_MS = 150;  // teclas ignoradas justo al volver del menú de pausa
 
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
@@ -119,12 +121,22 @@ const energyLabel = document.getElementById('energy-label');
 const skillOverlay = document.getElementById('skill-overlay');
 const skillMenu = document.getElementById('skill-menu');
 const skillCancel = document.getElementById('skill-cancel');
+const pauseOverlay = document.getElementById('pause-overlay');
+const resumeBtn = document.getElementById('resume-btn');
+const pauseRestartBtn = document.getElementById('pause-restart-btn');
+const controlsBtn = document.getElementById('controls-btn');
+const pauseControls = document.getElementById('pause-controls');
+const levelDownBtn = document.getElementById('level-down');
+const levelUpBtn = document.getElementById('level-up');
+const startLevelEl = document.getElementById('start-level');
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, specialPending, singlePending, freezeLeft;
 let combo, b2b, lastRotate, popups, flashRows, flashLeft, shakeLeft;
 let queue, peekLeft, holdType, holdUsed = false, energy, slowLeft, lastLock, choosing = false;
 let mode = 'classic', timeLeft = 0, garbageAccum = 0, reverseOn = false;
 let muted = false, audioCtx = null;
+// startLevel: preferencia para la próxima partida; gameStartLevel: la de la partida en curso
+let startLevel = 1, gameStartLevel = 1, inputUnlockAt = 0, ignoreRepeat = false;
 
 // ---- Sonido (Web Audio, sin archivos) ----
 function getAudio() {
@@ -262,6 +274,11 @@ function isTSpin() {
   return filled >= 3;
 }
 
+// Milisegundos entre caídas según el nivel
+function levelInterval(lvl) {
+  return Math.max(100, 1000 - (lvl - 1) * 90);
+}
+
 function clearLines(tspin, isSpecial) {
   let cleared = 0;
   const rows = [];
@@ -321,8 +338,8 @@ function clearLines(tspin, isSpecial) {
       sfx('pc');
       shakeLeft = SHAKE_MS;
     }
-    level = Math.floor(lines / 10) + 1;
-    dropInterval = Math.max(100, 1000 - (level - 1) * 90);
+    level = Math.max(gameStartLevel, Math.floor(lines / 10) + 1);
+    dropInterval = levelInterval(level);
     updateHUD();
   }
 }
@@ -804,13 +821,48 @@ function togglePause() {
   if (gameOver) return;
   paused = !paused;
   if (!paused) {
-    overlay.classList.add('hidden');
+    pauseOverlay.classList.add('hidden');
+    guardInput();
     lastTime = performance.now();
     loop(lastTime);
   } else {
     cancelAnimationFrame(animId);
-    showOverlay('PAUSA', '', false, false);
+    showControls(false);
+    pauseOverlay.classList.remove('hidden');
   }
+}
+
+// ---- Menú de pausa ----
+// Evita que teclas pulsadas o mantenidas durante el menú muevan la pieza al volver
+function guardInput() {
+  inputUnlockAt = performance.now() + RESUME_GUARD_MS;
+  ignoreRepeat = true;
+}
+
+function showControls(show) {
+  pauseControls.classList.toggle('hidden', !show);
+  controlsBtn.textContent = show ? 'Ocultar controles' : 'Ver controles';
+  controlsBtn.setAttribute('aria-expanded', String(show));
+}
+
+function setStartLevel(value) {
+  startLevel = Math.min(MAX_START_LEVEL, Math.max(1, Math.trunc(value) || 1));
+  startLevelEl.textContent = startLevel;
+  levelDownBtn.disabled = startLevel === 1;
+  levelUpBtn.disabled = startLevel === MAX_START_LEVEL;
+}
+
+function loadStartLevel() {
+  try {
+    return Number(localStorage.getItem('startLevel'));
+  } catch (e) {
+    return 1;
+  }
+}
+
+function changeStartLevel(delta) {
+  setStartLevel(startLevel + delta);
+  try { localStorage.setItem('startLevel', startLevel); } catch (e) { /* almacenamiento no disponible */ }
 }
 
 // Condiciones de victoria y cambios de regla; se llama tras cada pieza fijada
@@ -902,7 +954,9 @@ function init(newMode) {
   board = createBoard();
   score = 0;
   lines = 0;
-  level = 1;
+  // los modos con meta de nivel empiezan siempre en 1: otro nivel rompería el reto
+  gameStartLevel = cfg.goalLevel ? 1 : startLevel;
+  level = gameStartLevel;
   paused = false;
   gameOver = false;
   specialPending = false;
@@ -924,7 +978,7 @@ function init(newMode) {
   flashRows = [];
   flashLeft = 0;
   shakeLeft = 0;
-  dropInterval = 1000;
+  dropInterval = levelInterval(level);
   dropAccum = 0;
   timeLeft = cfg.timeLimit || 0;
   garbageAccum = 0;
@@ -938,6 +992,7 @@ function init(newMode) {
   updateGoal();
   updateHUD();
   overlay.classList.add('hidden');
+  pauseOverlay.classList.add('hidden');
   canvas.style.boxShadow = '';
   cancelAnimationFrame(animId);
   animId = requestAnimationFrame(loop);
@@ -951,8 +1006,16 @@ document.addEventListener('keydown', e => {
     else if (SKILL_KEYS[i]) useSkill(SKILL_KEYS[i]);
     return;
   }
-  if (e.code === 'KeyP') { togglePause(); return; }
+  if (e.code === 'KeyP' || e.code === 'Escape') {
+    if (!e.repeat) togglePause();
+    return;
+  }
   if (paused || gameOver) return;
+  if (performance.now() < inputUnlockAt || (ignoreRepeat && e.repeat)) {
+    e.preventDefault();
+    return;
+  }
+  ignoreRepeat = false;
   getAudio(); // el navegador exige un gesto del usuario antes de sonar
   switch (e.code) {
     case 'ArrowLeft':
@@ -993,6 +1056,14 @@ skillMenu.addEventListener('click', e => {
   useSkill(btn.dataset.skill);
 });
 skillCancel.addEventListener('click', () => { skillCancel.blur(); closeSkillMenu(); });
+resumeBtn.addEventListener('click', () => { resumeBtn.blur(); togglePause(); });
+pauseRestartBtn.addEventListener('click', () => { pauseRestartBtn.blur(); guardInput(); init(); });
+controlsBtn.addEventListener('click', () => {
+  controlsBtn.blur();
+  showControls(pauseControls.classList.contains('hidden'));
+});
+levelDownBtn.addEventListener('click', () => { levelDownBtn.blur(); changeStartLevel(-1); });
+levelUpBtn.addEventListener('click', () => { levelUpBtn.blur(); changeStartLevel(1); });
 modeMenu.addEventListener('click', e => {
   const btn = e.target.closest('[data-mode]');
   if (!btn) return;
@@ -1028,5 +1099,6 @@ themeToggle.addEventListener('click', () => {
 });
 
 applyTheme(loadTheme());
+setStartLevel(loadStartLevel());
 
 showMenu();
