@@ -323,3 +323,156 @@ kbd {
   from { opacity: 0.55; }
   to { opacity: 1; }
 }
+
+/* ---- Récords ---- */
+/* el contenido se centra sobre el tablero (600px), no sobre toda la altura del panel */
+#overlay {
+  align-items: flex-start;
+}
+
+#overlay .overlay-box {
+  height: 100%;
+  max-height: 602px;
+  justify-content: center;
+  gap: 10px;
+}
+
+#overlay #mode-menu {
+  grid-template-columns: 1fr 1fr;
+  width: 440px;
+}
+
+#record-banner {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: #ffd54f;
+  text-shadow: 0 1px 2px #000;
+}
+
+[data-theme="light"] #record-banner {
+  color: #9a5b00;
+  text-shadow: none;
+}
+
+#name-form {
+  display: flex;
+  gap: 8px;
+}
+
+#name-form.hidden {
+  display: none;
+}
+
+#name-input {
+  width: 160px;
+  background: var(--board-bg);
+  color: var(--text);
+  border: 1px solid var(--kbd-border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+#name-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+#save-record,
+#reset-records {
+  background: var(--kbd-bg);
+  color: var(--text);
+  border: 1px solid var(--kbd-border);
+  border-radius: 6px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#save-record:hover,
+#reset-records:hover {
+  border-color: var(--accent);
+}
+
+#records {
+  width: 440px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+#records.hidden {
+  display: none;
+}
+
+.records-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: var(--muted);
+}
+
+#records-list {
+  width: 100%;
+  list-style: none;
+  counter-reset: record;
+  font-size: 12px;
+}
+
+#records-list li {
+  counter-increment: record;
+  display: grid;
+  grid-template-columns: 18px 100px 70px 1fr;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  text-align: left;
+}
+
+#records-list li::before {
+  content: counter(record) ".";
+  color: var(--muted);
+}
+
+#records-list li.empty {
+  display: block;
+  text-align: center;
+  color: var(--muted);
+}
+
+#records-list li.empty::before {
+  content: none;
+}
+
+#records-list li.highlight {
+  border-color: var(--accent);
+  background: var(--kbd-bg);
+  font-weight: 700;
+}
+
+.record-name {
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.record-score {
+  text-align: right;
+  font-family: 'Courier New', Courier, monospace;
+  color: var(--accent);
+}
+
+.record-detail {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+#records-stats {
+  font-size: 12px;
+  color: var(--muted);
+}

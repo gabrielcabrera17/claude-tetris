@@ -116,6 +116,11 @@
       <div class="overlay-box">
         <p id="overlay-title">GAME OVER</p>
         <p id="overlay-score"></p>
+        <p id="record-banner" class="hidden">¡NUEVO RÉCORD!</p>
+        <div id="name-form" class="hidden">
+          <input id="name-input" type="text" maxlength="12" placeholder="Tu nombre" aria-label="Nombre del jugador" autocomplete="off" />
+          <button id="save-record" type="button">Guardar</button>
+        </div>
         <div id="mode-menu" class="hidden">
           <button type="button" data-mode="classic"><b>Clásico</b><span>Sin fin, a por la mejor puntuación</span></button>
           <button type="button" data-mode="sprint"><b>Sprint 40</b><span>Limpia 40 líneas en 2 minutos</span></button>
@@ -123,6 +128,12 @@
           <button type="button" data-mode="fixed"><b>Bloques fijos</b><span>Elimina todos los bloques grises</span></button>
           <button type="button" data-mode="invisible"><b>Invisible</b><span>Las piezas se ocultan al tocar suelo. 20 líneas</span></button>
           <button type="button" data-mode="reverse"><b>Rotación inversa</b><span>Desde el nivel 4 rota al revés. Llega al 8</span></button>
+        </div>
+        <div id="records" class="hidden">
+          <p class="records-title">RÉCORDS</p>
+          <ol id="records-list"></ol>
+          <p id="records-stats"></p>
+          <button id="reset-records" type="button">Borrar récords</button>
         </div>
         <button id="restart-btn">Reiniciar</button>
         <button id="menu-btn" type="button">Menú</button>

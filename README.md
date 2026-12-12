@@ -92,6 +92,12 @@ Al abrir el juego aparece un menú. Cada modo tiene su objetivo:
 | Invisible | Las piezas se ocultan al fijarse | Limpiar 20 líneas |
 | Rotación inversa | Desde el nivel 4 la rotación va al revés | Llegar al nivel 8 |
 
+## Récords
+
+Las 5 mejores puntuaciones se guardan en `localStorage` del navegador y se ven en la pantalla de inicio y al terminar la partida, junto con el mejor combo y el máximo de líneas conseguidos. Solo cuentan las partidas terminadas: las abandonadas desde la pausa no se registran.
+
+Si tu puntuación entra en el top, escribe tu nombre (máximo 12 caracteres) y pulsa **Guardar** o `Enter`. Si sales sin guardar (Reiniciar, Menú o recargar), se guarda igualmente con el nombre propuesto. El botón **Borrar récords** vacía la tabla tras pedir confirmación.
+
 ## Controles
 
 | Tecla     | Acción                            |
