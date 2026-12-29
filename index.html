@@ -124,6 +124,25 @@
           <button type="button" data-mode="invisible"><b>Invisible</b><span>Las piezas se ocultan al tocar suelo. 20 líneas</span></button>
           <button type="button" data-mode="reverse"><b>Rotación inversa</b><span>Desde el nivel 4 rota al revés. Llega al 8</span></button>
         </div>
+        <div id="pause-menu" class="hidden">
+          <button id="resume-btn" type="button">Reanudar</button>
+          <button id="pause-restart-btn" type="button">Reiniciar</button>
+          <button id="controls-btn" type="button">Ver controles</button>
+          <ul id="controls-list" class="hidden">
+            <li><kbd>←</kbd><kbd>→</kbd> mover</li>
+            <li><kbd>↑</kbd><kbd>X</kbd> rotar</li>
+            <li><kbd>↓</kbd> bajar</li>
+            <li><kbd>Space</kbd> caída</li>
+            <li><kbd>C</kbd><kbd>Shift</kbd> reservar</li>
+            <li><kbd>E</kbd> habilidad</li>
+            <li><kbd>P</kbd><kbd>Esc</kbd> pausa</li>
+            <li><kbd>M</kbd> sonido</li>
+          </ul>
+          <label id="start-level-row">Nivel inicial
+            <select id="start-level"></select>
+          </label>
+          <span id="start-level-note" class="hidden">Solo en modo Clásico. Se aplica al reiniciar.</span>
+        </div>
         <button id="restart-btn">Reiniciar</button>
         <button id="menu-btn" type="button">Menú</button>
       </div>
