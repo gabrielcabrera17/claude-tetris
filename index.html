@@ -124,6 +124,16 @@
           <button type="button" data-mode="invisible"><b>Invisible</b><span>Las piezas se ocultan al tocar suelo. 20 líneas</span></button>
           <button type="button" data-mode="reverse"><b>Rotación inversa</b><span>Desde el nivel 4 rota al revés. Llega al 8</span></button>
         </div>
+        <div id="records" class="hidden">
+          <span class="label">MEJORES PUNTUACIONES</span>
+          <ol id="records-list"></ol>
+          <p id="records-stats"></p>
+          <div id="name-form" class="hidden">
+            <input id="name-input" type="text" maxlength="12" placeholder="Tu nombre" autocomplete="off" />
+            <button id="name-save" type="button">Guardar</button>
+          </div>
+          <button id="reset-records" type="button">Resetear récords</button>
+        </div>
         <button id="restart-btn">Reiniciar</button>
         <button id="menu-btn" type="button">Menú</button>
       </div>
