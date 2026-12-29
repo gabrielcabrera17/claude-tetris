@@ -321,8 +321,8 @@ function clearLines(tspin, isSpecial) {
       sfx('pc');
       shakeLeft = SHAKE_MS;
     }
-    level = Math.floor(lines / 10) + 1;
-    dropInterval = Math.max(100, 1000 - (level - 1) * 90);
+    level = Math.floor(lines / 10) + runStartLevel;
+    dropInterval = intervalFor(level);
     updateHUD();
   }
 }
@@ -769,13 +769,30 @@ function updateGoal() {
   if (goalEl.textContent !== text) goalEl.textContent = text;
 }
 
-function showOverlay(title, text, menu, win) {
+// Nivel inicial: solo aplica al modo Clásico (en los desafíos rompería los objetivos)
+const MAX_START_LEVEL = 15;
+let startLevel = 1;       // elegido en el menú de pausa, vale para la próxima partida
+let runStartLevel = 1;    // el de la partida en curso
+const intervalFor = lv => Math.max(100, 1000 - (lv - 1) * 90);
+
+const pauseMenu = document.getElementById('pause-menu');
+const resumeBtn = document.getElementById('resume-btn');
+const pauseRestartBtn = document.getElementById('pause-restart-btn');
+const controlsBtn = document.getElementById('controls-btn');
+const controlsList = document.getElementById('controls-list');
+const startLevelSel = document.getElementById('start-level');
+const startLevelNote = document.getElementById('start-level-note');
+for (let i = 1; i <= MAX_START_LEVEL; i++) startLevelSel.add(new Option(i, i));
+
+function showOverlay(title, text, menu, win, pause) {
   overlayTitle.textContent = title;
   overlayTitle.classList.toggle('win', !!win);
   overlayScore.textContent = text;
   modeMenu.classList.toggle('hidden', !menu);
-  restartBtn.classList.toggle('hidden', menu);
-  menuBtn.classList.toggle('hidden', menu);
+  pauseMenu.classList.toggle('hidden', !pause);
+  controlsList.classList.add('hidden');
+  restartBtn.classList.toggle('hidden', menu || pause);
+  menuBtn.classList.toggle('hidden', menu || pause);
   overlay.classList.remove('hidden');
 }
 
@@ -809,7 +826,10 @@ function togglePause() {
     loop(lastTime);
   } else {
     cancelAnimationFrame(animId);
-    showOverlay('PAUSA', '', false, false);
+    startLevelSel.value = startLevel;
+    startLevelSel.disabled = mode !== 'classic';
+    startLevelNote.classList.toggle('hidden', mode === 'classic');
+    showOverlay('PAUSA', '', false, false, true);
   }
 }
 
@@ -902,7 +922,8 @@ function init(newMode) {
   board = createBoard();
   score = 0;
   lines = 0;
-  level = 1;
+  runStartLevel = mode === 'classic' ? startLevel : 1;
+  level = runStartLevel;
   paused = false;
   gameOver = false;
   specialPending = false;
@@ -924,7 +945,7 @@ function init(newMode) {
   flashRows = [];
   flashLeft = 0;
   shakeLeft = 0;
-  dropInterval = 1000;
+  dropInterval = intervalFor(level);
   dropAccum = 0;
   timeLeft = cfg.timeLimit || 0;
   garbageAccum = 0;
@@ -951,8 +972,15 @@ document.addEventListener('keydown', e => {
     else if (SKILL_KEYS[i]) useSkill(SKILL_KEYS[i]);
     return;
   }
-  if (e.code === 'KeyP') { togglePause(); return; }
-  if (paused || gameOver) return;
+  if (e.code === 'KeyP' || e.code === 'Escape') {
+    if (!e.repeat) togglePause();
+    return;
+  }
+  // En pausa / game over no pasa ninguna tecla de juego (ni Espacio a un botón enfocado)
+  if (paused || gameOver) {
+    if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) e.preventDefault();
+    return;
+  }
   getAudio(); // el navegador exige un gesto del usuario antes de sonar
   switch (e.code) {
     case 'ArrowLeft':
@@ -986,6 +1014,16 @@ document.addEventListener('keydown', e => {
 
 restartBtn.addEventListener('click', () => { restartBtn.blur(); init(); });
 menuBtn.addEventListener('click', () => { menuBtn.blur(); showMenu(); });
+resumeBtn.addEventListener('click', () => { resumeBtn.blur(); togglePause(); });
+pauseRestartBtn.addEventListener('click', () => { pauseRestartBtn.blur(); init(); });
+controlsBtn.addEventListener('click', () => {
+  controlsBtn.blur();
+  controlsList.classList.toggle('hidden');
+});
+startLevelSel.addEventListener('change', () => {
+  startLevel = Number(startLevelSel.value);
+  startLevelSel.blur();
+});
 skillMenu.addEventListener('click', e => {
   const btn = e.target.closest('[data-skill]');
   if (!btn) return;
