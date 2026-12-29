@@ -168,6 +168,29 @@ kbd {
   border-color: var(--accent);
 }
 
+/* ---- Selector de skin ---- */
+#skin-select {
+  background: var(--kbd-bg);
+  color: var(--text);
+  border: 1px solid var(--kbd-border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#skin-select:hover {
+  border-color: var(--accent);
+}
+
+/* Fondos del tablero según skin */
+[data-skin="neon"] { --board-bg: #000; --grid: #1b1b33; }
+[data-skin="pastel"] { --board-bg: #fdf6ff; --grid: #efe3f5; }
+[data-skin="pixel"] { --board-bg: #14161c; --grid: #262a36; }
+[data-theme="light"][data-skin="neon"] { --board-bg: #000; --grid: #1b1b33; }
+[data-theme="light"][data-skin="pixel"] { --board-bg: #d9dce6; --grid: #bfc4d4; }
+
 /* ---- Overlay ---- */
 .overlay {
   position: absolute;

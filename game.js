@@ -439,17 +439,87 @@ function updateHUD() {
   canvas.style.boxShadow = glow ? `0 0 ${10 + Math.min(combo, COMBO_MAX) * 3}px ${glow}` : '';
 }
 
+// ---- Skins: cada una define cómo se pinta la base del bloque (ver drawBlock) ----
+function mixColor(hex, target, t) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [n >> 16, (n >> 8) & 255, n & 255].map((v, i) => Math.round(v + (target[i] - v) * t));
+  return `rgb(${ch[0]},${ch[1]},${ch[2]})`;
+}
+
+const SKINS = {
+  retro: {
+    name: 'Retro', ink: '#222',
+    base(g, x, y, size, color) {
+      g.fillStyle = color;
+      g.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
+      g.fillStyle = 'rgba(255,255,255,0.12)';
+      g.fillRect(x * size + 1, y * size + 1, size - 2, 4);
+    },
+  },
+  neon: {
+    name: 'Neón', ink: '#fff',
+    base(g, x, y, size, color) {
+      const px = x * size + 2, py = y * size + 2, w = size - 4;
+      g.fillStyle = 'rgba(0,0,0,0.85)';
+      g.fillRect(px, py, w, w);
+      g.fillStyle = color;
+      g.globalAlpha *= 0.25;
+      g.fillRect(px, py, w, w);
+      g.globalAlpha /= 0.25;
+      g.shadowColor = color;
+      g.shadowBlur = size * 0.45;
+      g.strokeStyle = color;
+      g.lineWidth = Math.max(1.5, size / 14);
+      g.strokeRect(px, py, w, w);
+      g.shadowBlur = 0;
+      g.shadowColor = 'transparent';
+    },
+  },
+  pastel: {
+    name: 'Pastel', ink: '#5c5470',
+    base(g, x, y, size, color) {
+      const r = size * 0.3;
+      g.fillStyle = mixColor(color, [255, 255, 255], 0.5);
+      g.beginPath();
+      g.roundRect(x * size + 1.5, y * size + 1.5, size - 3, size - 3, r);
+      g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.45)';
+      g.beginPath();
+      g.roundRect(x * size + size * 0.2, y * size + size * 0.16, size * 0.38, size * 0.14, size * 0.07);
+      g.fill();
+    },
+  },
+  pixel: {
+    name: 'Pixel art', ink: '#222',
+    base(g, x, y, size, color) {
+      const ox = x * size + 1, oy = y * size + 1, w = size - 2, p = w / 8;  // rejilla 8×8
+      g.fillStyle = color;
+      g.fillRect(ox, oy, w, w);
+      g.fillStyle = 'rgba(255,255,255,0.45)';       // luz arriba / izquierda
+      g.fillRect(ox, oy, w, p);
+      g.fillRect(ox, oy, p, w);
+      g.fillStyle = 'rgba(0,0,0,0.35)';             // sombra abajo / derecha
+      g.fillRect(ox, oy + w - p, w, p);
+      g.fillRect(ox + w - p, oy, p, w);
+      g.fillStyle = 'rgba(0,0,0,0.14)';             // textura de damero
+      for (let i = 2; i < 6; i++)
+        for (let j = 2; j < 6; j++)
+          if ((i + j) % 2 === 0) g.fillRect(ox + i * p, oy + j * p, p, p);
+      g.fillStyle = 'rgba(255,255,255,0.6)';        // brillo
+      g.fillRect(ox + 2 * p, oy + 2 * p, p, p);
+    },
+  },
+};
+let skin = 'retro';
+
 function drawBlock(context, x, y, colorIndex, size, alpha) {
   if (!colorIndex) return;
   const color = COLORS[colorIndex];
+  const sk = SKINS[skin];
   context.globalAlpha = alpha ?? 1;
-  context.fillStyle = color;
-  context.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
-  // highlight
-  context.fillStyle = 'rgba(255,255,255,0.12)';
-  context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
+  sk.base(context, x, y, size, color);
   const cx = x * size + size / 2, cy = y * size + size / 2, u = size / 30;
-  context.fillStyle = context.strokeStyle = '#222';
+  context.fillStyle = context.strokeStyle = sk.ink;
   context.lineWidth = 2 * u;
   context.lineCap = context.lineJoin = 'round';
   switch (colorIndex) {
@@ -509,7 +579,7 @@ function drawBlock(context, x, y, colorIndex, size, alpha) {
       ['#ff5252', '#ffd54f', '#81c784', '#64b5f6', '#ba68c8'].forEach((col, i) => g.addColorStop(i / 4, col));
       context.fillStyle = g;
       context.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
-      context.fillStyle = '#222';
+      context.fillStyle = sk.ink;
       context.font = `bold ${Math.round(18 * u)}px sans-serif`;
       context.textAlign = 'center';
       context.textBaseline = 'middle';
@@ -1028,5 +1098,35 @@ themeToggle.addEventListener('click', () => {
 });
 
 applyTheme(loadTheme());
+
+// ---- Skin (se guarda en localStorage; cambio sin recargar) ----
+const skinSelect = document.getElementById('skin-select');
+
+function applySkin(name) {
+  if (!SKINS[name]) name = 'retro';
+  skin = name;
+  document.documentElement.dataset.skin = name;
+  skinSelect.value = name;
+  if (current) draw();
+  if (next) drawNext();
+  if (queue) { drawPeek(); drawHold(); }
+}
+
+function loadSkin() {
+  try {
+    return localStorage.getItem('skin') || 'retro';
+  } catch (e) {
+    return 'retro';
+  }
+}
+
+for (const [key, sk] of Object.entries(SKINS)) skinSelect.add(new Option(sk.name, key));
+skinSelect.addEventListener('change', () => {
+  try { localStorage.setItem('skin', skinSelect.value); } catch (e) { /* almacenamiento no disponible */ }
+  applySkin(skinSelect.value);
+  skinSelect.blur(); // evita que las flechas cambien la opción en pleno juego
+});
+
+applySkin(loadSkin());
 
 showMenu();
