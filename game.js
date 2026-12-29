@@ -121,6 +121,7 @@ const skillMenu = document.getElementById('skill-menu');
 const skillCancel = document.getElementById('skill-cancel');
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId, specialPending, singlePending, freezeLeft;
+let maxCombo = 0;
 let combo, b2b, lastRotate, popups, flashRows, flashLeft, shakeLeft;
 let queue, peekLeft, holdType, holdUsed = false, energy, slowLeft, lastLock, choosing = false;
 let mode = 'classic', timeLeft = 0, garbageAccum = 0, reverseOn = false;
@@ -286,6 +287,7 @@ function clearLines(tspin, isSpecial) {
   }
   if (cleared) {
     combo++;
+    if (combo > maxCombo) maxCombo = combo;
     const difficult = cleared === 4 || tspin;
     const b2bActive = difficult && b2b;
     b2b = difficult;
@@ -784,7 +786,116 @@ const startLevelSel = document.getElementById('start-level');
 const startLevelNote = document.getElementById('start-level-note');
 for (let i = 1; i <= MAX_START_LEVEL; i++) startLevelSel.add(new Option(i, i));
 
+// ---- Récords (localStorage) ----
+const RECORDS_KEY = 'tetris-records';
+const TOP_N = 5;
+const recordsEl = document.getElementById('records');
+const recordsList = document.getElementById('records-list');
+const recordsStats = document.getElementById('records-stats');
+const nameForm = document.getElementById('name-form');
+const nameInput = document.getElementById('name-input');
+const nameSave = document.getElementById('name-save');
+const resetBtn = document.getElementById('reset-records');
+let pendingEntry = null;  // { score, mode, rank } mientras se escribe el nombre
+
+function loadRecords() {
+  const empty = { top: [], bestCombo: 0, maxLines: 0 };
+  try {
+    const r = JSON.parse(localStorage.getItem(RECORDS_KEY));
+    if (!r || !Array.isArray(r.top)) return empty;
+    return {
+      top: r.top.slice(0, TOP_N),
+      bestCombo: Number(r.bestCombo) || 0,
+      maxLines: Number(r.maxLines) || 0,
+    };
+  } catch (e) {
+    return empty;
+  }
+}
+
+function saveRecords(r) {
+  try { localStorage.setItem(RECORDS_KEY, JSON.stringify(r)); } catch (e) { /* almacenamiento no disponible */ }
+}
+
+function recordRank(r, s) {
+  if (s <= 0) return -1;
+  const i = r.top.findIndex(e => s > e.score);
+  if (i >= 0) return i;
+  return r.top.length < TOP_N ? r.top.length : -1;
+}
+
+function renderRecords(hlIndex = -1) {
+  const r = loadRecords();
+  recordsList.textContent = '';
+  const rows = r.top.slice();
+  if (pendingEntry) rows.splice(pendingEntry.rank, 0, { name: '¡TÚ!', score: pendingEntry.score, hl: true });
+  rows.slice(0, TOP_N).forEach((e, i) => {
+    const li = document.createElement('li');
+    if (e.hl || i === hlIndex) li.className = 'hl';
+    li.textContent = `${i + 1}. ${e.name} — ${e.score.toLocaleString()}`;
+    recordsList.appendChild(li);
+  });
+  if (!rows.length) {
+    const li = document.createElement('li');
+    li.textContent = 'Sin récords todavía';
+    recordsList.appendChild(li);
+  }
+  recordsStats.textContent = `Mejor combo: x${r.bestCombo} · Máx. líneas: ${r.maxLines}`;
+  recordsEl.classList.remove('hidden');
+}
+
+// Al terminar: actualiza mejor combo / líneas y pide nombre si entra en el top
+function recordGame() {
+  const r = loadRecords();
+  r.bestCombo = Math.max(r.bestCombo, maxCombo);
+  r.maxLines = Math.max(r.maxLines, lines);
+  saveRecords(r);
+  const rank = recordRank(r, score);
+  pendingEntry = rank >= 0 ? { score, mode: CHALLENGES[mode].name, rank } : null;
+  renderRecords();
+  nameForm.classList.toggle('hidden', !pendingEntry);
+  if (pendingEntry) {
+    nameInput.value = '';
+    setTimeout(() => nameInput.focus(), 0);
+  }
+}
+
+function commitName() {
+  if (!pendingEntry) return;
+  const r = loadRecords();
+  const name = nameInput.value.trim().slice(0, 12) || 'ANÓNIMO';
+  const rank = recordRank(r, pendingEntry.score);
+  r.top.splice(rank >= 0 ? rank : r.top.length, 0, { name, score: pendingEntry.score, mode: pendingEntry.mode });
+  r.top = r.top.slice(0, TOP_N);
+  saveRecords(r);
+  const saved = rank;
+  pendingEntry = null;
+  nameForm.classList.add('hidden');
+  renderRecords(saved);
+}
+
+function hideRecords() {
+  pendingEntry = null;
+  recordsEl.classList.add('hidden');
+  nameForm.classList.add('hidden');
+}
+
+nameSave.addEventListener('click', commitName);
+nameInput.addEventListener('keydown', e => {
+  e.stopPropagation();  // no disparar controles del juego al escribir
+  if (e.key === 'Enter') commitName();
+});
+resetBtn.addEventListener('click', () => {
+  resetBtn.blur();
+  if (!confirm('¿Borrar todos los récords?')) return;
+  try { localStorage.removeItem(RECORDS_KEY); } catch (e) { /* almacenamiento no disponible */ }
+  pendingEntry = null;
+  nameForm.classList.add('hidden');
+  renderRecords();
+});
+
 function showOverlay(title, text, menu, win, pause) {
+  hideRecords();
   overlayTitle.textContent = title;
   overlayTitle.classList.toggle('win', !!win);
   overlayScore.textContent = text;
@@ -803,6 +914,7 @@ function showMenu() {
   skillOverlay.classList.add('hidden');
   cancelAnimationFrame(animId);
   showOverlay('TETRIS', 'Elige un modo', true, true);
+  renderRecords();
 }
 
 function finish(won, title) {
@@ -813,6 +925,7 @@ function finish(won, title) {
   let text = `Puntuación: ${score.toLocaleString()}`;
   if (cfg.timeLimit) text += ` · Tiempo ${fmtTime(cfg.timeLimit - Math.max(0, timeLeft))}`;
   showOverlay(title ?? (won ? '¡DESAFÍO SUPERADO!' : 'GAME OVER'), text, false, won);
+  recordGame();
   updateGoal();
   draw();
 }
@@ -939,6 +1052,7 @@ function init(newMode) {
   choosing = false;
   skillOverlay.classList.add('hidden');
   combo = 0;
+  maxCombo = 0;
   b2b = false;
   lastRotate = false;
   popups = [];
